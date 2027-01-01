@@ -1,0 +1,3206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="artifact-type" content="dashboard">
+  <meta name="design-style" content="aurora">
+  <title>ELF Binary Format Explorer — 32-bit &amp; 64-bit Packet Anatomy</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      color-scheme: dark;
+
+      /* Aurora palette */
+      --background: #0c1214;
+      --surface-container-low: #111a1e;
+      --surface-container: #152024;
+      --surface-container-high: #1c2a30;
+
+      --on-surface: #edf3f5;
+      --on-surface-variant: #94a8b0;
+
+      --outline: #38515c;
+      --outline-variant: #213138;
+
+      --primary: #63c7d6;
+      --on-primary: #081214;
+      --primary-container: #163840;
+      --on-primary-container: #c7f0f7;
+      --secondary: #5d7882;
+      --tertiary: #87d69b;
+      --error: #f27474;
+      --on-error: #1a0606;
+
+      --data-1: #63c7d6;
+      --data-2: #87d69b;
+      --data-3: #e8b954;
+      --data-4: #f08c70;
+      --data-5: #b39ddb;
+      --data-context: #415861;
+
+      --positive: #87d69b;
+      --warning: #e8b954;
+      --focus: #63c7d6;
+
+      --font-headline: 'Instrument Sans', sans-serif;
+      --font-body: 'Plus Jakarta Sans', sans-serif;
+      --font-label: 'Geist Mono', monospace;
+
+      --rounded: 0.5rem;
+      --rounded-lg: 0.75rem;
+      --rounded-full: 9999px;
+
+      --hairline: 1px solid var(--outline-variant);
+      --hairline-strong: 1px solid var(--outline);
+      --panel-gradient: linear-gradient(180deg, #162226 0%, #111a1e 100%);
+      --heading-tracking: -0.025em;
+      --label-tracking: 0.06em;
+
+      --sage-tint: color-mix(in srgb, var(--tertiary) 13%, transparent);
+      --cyan-tint: color-mix(in srgb, var(--primary) 13%, transparent);
+      --amber-tint: color-mix(in srgb, var(--data-3) 14%, transparent);
+      --coral-tint: color-mix(in srgb, var(--data-4) 14%, transparent);
+      --violet-tint: color-mix(in srgb, var(--data-5) 14%, transparent);
+
+      --sage-border: color-mix(in srgb, var(--tertiary) 38%, transparent);
+      --cyan-border: color-mix(in srgb, var(--primary) 42%, transparent);
+      --amber-border: color-mix(in srgb, var(--data-3) 42%, transparent);
+      --coral-border: color-mix(in srgb, var(--data-4) 42%, transparent);
+      --violet-border: color-mix(in srgb, var(--data-5) 42%, transparent);
+
+      /* Dashboard / Explorer Type Scale */
+      --display-size: clamp(1.75rem, 1.4rem + 1.2vw, 2.25rem);
+      --headline-size: clamp(1.25rem, 1.1rem + 0.5vw, 1.5rem);
+      --subhead-size: clamp(1.0625rem, 1rem + 0.25vw, 1.1875rem);
+      --body-size: clamp(0.9375rem, 0.9rem + 0.15vw, 1rem);
+      --label-size: 0.75rem;
+
+      /* Spacing Scale */
+      --space-xs: 0.25rem;
+      --space-sm: 0.5rem;
+      --space-md: 1rem;
+      --space-lg: 1.5rem;
+      --space-xl: 2.5rem;
+      --space-2xl: 4rem;
+
+      /* Motion */
+      --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+      --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+      --dur-micro: 120ms;
+      --dur-short: 220ms;
+      --dur-long: 420ms;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      overflow-x: clip;
+      margin: 0;
+      padding: 0;
+      background-color: var(--background);
+      color: var(--on-surface);
+      font-family: var(--font-body);
+      font-size: var(--body-size);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    header { position: static !important; }
+
+    button, input, select {
+      font-family: inherit;
+      color: inherit;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: 2px;
+    }
+
+    .app-shell {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: var(--space-lg);
+      display: grid;
+      gap: var(--space-lg);
+    }
+    .app-shell * { min-width: 0; }
+
+    /* Header & Global Toolbar */
+    .top-header {
+      display: grid;
+      gap: var(--space-md);
+      padding-bottom: var(--space-lg);
+      border-bottom: var(--hairline);
+    }
+    .header-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: var(--space-lg);
+    }
+    .title-block h1 {
+      font-family: var(--font-headline);
+      font-size: var(--display-size);
+      font-weight: 600;
+      letter-spacing: var(--heading-tracking);
+      line-height: 1.1;
+      margin: 0 0 var(--space-xs) 0;
+      color: var(--on-surface);
+    }
+    .title-block p {
+      margin: 0;
+      color: var(--on-surface-variant);
+      max-width: 68ch;
+      font-size: var(--body-size);
+    }
+
+    .controls-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: end;
+      gap: var(--space-md);
+    }
+    .control-group {
+      display: grid;
+      gap: var(--space-xs);
+    }
+    .control-label {
+      font-family: var(--font-label);
+      font-size: var(--label-size);
+      letter-spacing: var(--label-tracking);
+      text-transform: uppercase;
+      color: var(--on-surface-variant);
+    }
+    .segmented {
+      display: inline-flex;
+      background: var(--surface-container-low);
+      border: var(--hairline);
+      border-radius: var(--rounded);
+      padding: 3px;
+      gap: 3px;
+    }
+    .seg-btn {
+      background: transparent;
+      border: none;
+      border-radius: calc(var(--rounded) - 2px);
+      padding: var(--space-xs) var(--space-md);
+      min-height: 38px;
+      font-family: var(--font-label);
+      font-size: var(--label-size);
+      font-weight: 500;
+      color: var(--on-surface-variant);
+      cursor: pointer;
+      transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
+      white-space: nowrap;
+    }
+    .seg-btn:hover {
+      color: var(--on-surface);
+      background: var(--surface-container-high);
+    }
+    .seg-btn.active {
+      background: var(--primary);
+      color: var(--on-primary);
+      font-weight: 600;
+    }
+
+    .search-box-wrap {
+      position: relative;
+      min-width: 260px;
+      flex: 1 1 260px;
+      max-width: 380px;
+    }
+    .search-input {
+      width: 100%;
+      min-height: 44px;
+      background: var(--surface-container-low);
+      border: var(--hairline-strong);
+      border-radius: var(--rounded);
+      padding: var(--space-sm) var(--space-md);
+      font-family: var(--font-label);
+      font-size: var(--label-size);
+      color: var(--on-surface);
+      transition: border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out);
+    }
+    .search-input:focus {
+      background: var(--background);
+      border-color: var(--primary);
+      outline: none;
+    }
+    .search-results {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      right: 0;
+      background: var(--surface-container-high);
+      border: var(--hairline-strong);
+      border-radius: var(--rounded);
+      z-index: 40;
+      max-height: 340px;
+      overflow-y: auto;
+      display: none;
+      padding: var(--space-xs);
+    }
+    .search-results.open { display: grid; gap: 2px; }
+    .search-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: var(--space-sm);
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: none;
+      border-radius: calc(var(--rounded) - 2px);
+      padding: var(--space-sm) var(--space-md);
+      cursor: pointer;
+      color: var(--on-surface);
+      font-size: var(--label-size);
+      transition: background-color var(--dur-micro) var(--ease-out);
+    }
+    .search-item:hover {
+      background: var(--primary-container);
+    }
+    .search-item code {
+      font-family: var(--font-label);
+      color: var(--primary);
+      font-weight: 600;
+    }
+    .search-item span {
+      color: var(--on-surface-variant);
+      font-size: 0.72rem;
+    }
+
+    /* Breadcrumb Zoom Path */
+    .zoom-nav {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-md);
+      background: var(--surface-container-low);
+      border: var(--hairline);
+      border-radius: var(--rounded-lg);
+      padding: var(--space-sm) var(--space-md);
+    }
+    .breadcrumbs {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-xs);
+    }
+    .crumb-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-xs);
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: var(--rounded);
+      padding: 6px var(--space-sm);
+      min-height: 36px;
+      font-family: var(--font-label);
+      font-size: var(--label-size);
+      color: var(--on-surface-variant);
+      cursor: pointer;
+      transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
+    }
+    .crumb-btn:hover {
+      background: var(--surface-container-high);
+      color: var(--on-surface);
+    }
+    .crumb-btn.current {
+      background: var(--cyan-tint);
+      border-color: var(--cyan-border);
+      color: var(--primary);
+      font-weight: 600;
+    }
+    .crumb-sep {
+      color: var(--secondary);
+      font-family: var(--font-label);
+      user-select: none;
+    }
+    .zoom-actions {
+      display: flex;
+      align-items: center;
+      gap: var(--space-sm);
+    }
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-xs);
+      background: transparent;
+      border: var(--hairline-strong);
+      border-radius: var(--rounded);
+      padding: 6px var(--space-md);
+      min-height: 36px;
+      font-family: var(--font-label);
+      font-size: var(--label-size);
+      color: var(--on-surface);
+      cursor: pointer;
+      transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out);
+    }
+    .btn-secondary:hover {
+      background: var(--surface-container-high);
+      border-color: var(--primary);
+    }
+    .btn-secondary:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    /* Panel base (Aurora Treatment 1) */
+    .panel {
+      background: var(--panel-gradient);
+      border: var(--hairline);
+      border-radius: var(--rounded-lg);
+      padding: var(--space-lg);
+      display: grid;
+      gap: var(--space-md);
+    }
+    .panel-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: var(--space-md);
+    }
+    .panel-title-group {
+      display: grid;
+      gap: 2px;
+    }
+    .step-kicker {
+      font-family: var(--font-label);
+      font-size: var(--label-size);
+      letter-spacing: var(--label-tracking);
+      text-transform: uppercase;
+      color: var(--primary);
+    }
+    .panel-title {
+      font-family: var(--font-headline);
+      font-size: var(--headline-size);
+      font-weight: 600;
+      letter-spacing: var(--heading-tracking);
+      margin: 0;
+      color: var(--on-surface);
+    }
+    .panel-desc {
+      margin: 0;
+      color: var(--on-surface-variant);
+      font-size: var(--body-size);
+    }
+
+    /* Level 0: Root ELF File */
+    .elf-root-card {
+      display: grid;
+      grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+      gap: var(--space-lg);
+      align-items: center;
+    }
+    .root-trigger {
+      display: flex;
+      align-items: center;
+      gap: var(--space-md);
+      background: var(--background);
+      border: 1px solid var(--cyan-border);
+      border-radius: var(--rounded-lg);
+      padding: var(--space-lg);
+      text-align: left;
+      cursor: pointer;
+      width: 100%;
+      transition: background-color var(--dur-short) var(--ease-out), box-shadow var(--dur-short) var(--ease-out);
+    }
+    .root-trigger:hover {
+      background: var(--surface-container);
+      box-shadow: 0 0 0 1px var(--primary);
+    }
+    .magic-badge {
+      font-family: var(--font-label);
+      font-size: 0.85rem;
+      font-weight: 600;
+      background: var(--cyan-tint);
+      border: 1px solid var(--cyan-border);
+      color: var(--primary);
+      padding: var(--space-sm) var(--space-md);
+      border-radius: var(--rounded);
+      white-space: nowrap;
+      text-align: center;
+    }
+    .root-meta {
+      display: grid;
+      gap: 4px;
+    }
+    .root-meta strong {
+      font-family: var(--font-headline);
+      font-size: var(--subhead-size);
+      color: var(--on-surface);
+    }
+    .root-meta span {
+      font-size: var(--label-size);
+      color: var(--on-surface-variant);
+      font-family: var(--font-label);
+    }
+    .prim-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+      gap: var(--space-sm);
+    }
+    .prim-cell {
+      background: var(--background);
+      border: var(--hairline);
+      border-radius: var(--rounded);
+      padding: var(--space-sm);
+      display: grid;
+      gap: 2px;
+    }
+    .prim-cell code {
+      font-family: var(--font-label);
+      font-size: var(--label-size);
+      color: var(--primary);
+    }
+    .prim-cell span {
+      font-family: var(--font-label);
+      font-size: 0.72rem;
+      color: var(--on-surface-variant);
+    }
+
+    /* Level 1: ELF File Types Grid */
+    .types-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+      gap: var(--space-md);
+    }
+    .type-card {
+      background: var(--background);
+      border: var(--hairline);
+      border-radius: var(--rounded-lg);
+      padding: var(--space-md);
+      text-align: left;
+      cursor: pointer;
+      display: grid;
+      gap: var(--space-sm);
+      align-content: start;
+      transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out);
+    }
+    .type-card:hover {
+      background: var(--surface-container-high);
+      border-color: var(--outline);
+      transform: translateY(-2px);
+    }
+    .type-card.selected {
+      background: var(--primary-container);
+      border-color: var(--primary);
+    }
+    .type-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: var(--space-xs);
+    }
+    .type-code {
+      font-family: var(--font-label);
+      font-weight: 600;
+      font-size: 0.9rem;
+      color: var(--primary);
+    }
+    .type-val {
+      font-family: var(--font-label);
+      font-size: var(--label-size);
+      color: var(--tertiary);
+      background: var(--sage-tint);
+      border: 1px solid var(--sage-border);
+      border-radius: var(--rounded);
+      padding: 2px 6px;
+    }
+    .type-name {
+      font-family: var(--font-headline);
+      font-weight: 600;
+      font-size: 1rem;
+      color: var(--on-surface);
+    }
+    .type-summary {
+      font-size: 0.85rem;
+      color: var(--on-surface-variant);
+      margin: 0;
+    }
+    .type-flags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-top: auto;
+    }
+    .mini-chip {
+      font-family: var(--font-label);
+      font-size: 0.68rem;
+      padding: 2px 6px;
+      border-radius: var(--rounded);
+      background: var(--surface-container);
+      border: var(--hairline);
+      color: var(--on-surface-variant);
+    }
+
+    /* Level 2: File Layout Packet Map (Linking vs Execution View) */
+    .views-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-lg);
+    }
+    .view-column {
+      background: var(--background);
+      border: var(--hairline);
+      border-radius: var(--rounded-lg);
+      padding: var(--space-md);
+      display: grid;
+      gap: var(--space-sm);
+      align-content: start;
+    }
+    .view-column.emphasized {
+      border-color: var(--cyan-border);
+    }
+    .view-col-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: var(--space-sm);
+      border-bottom: var(--hairline);
+    }
+    .view-col-head h3 {
+      font-family: var(--font-headline);
+      font-size: var(--subhead-size);
+      margin: 0;
+    }
+    .status-chip {
+      background: var(--sage-tint);
+      color: var(--tertiary);
+      border: 1px solid var(--sage-border);
+      border-radius: var(--rounded);
+      padding: 2px var(--space-sm);
+      font-family: var(--font-label);
+      font-size: var(--label-size);
+    }
+    .status-chip.amber {
+      background: var(--amber-tint);
+      color: var(--data-3);
+      border-color: var(--amber-border);
+    }
+    .status-chip.muted {
+      background: var(--surface-container);
+      color: var(--on-surface-variant);
+      border-color: var(--outline-variant);
+    }
+
+    .file-packet-stack {
+      display: grid;
+      gap: 6px;
+    }
+    .file-block-btn {
+      display: grid;
+      grid-template-columns: 74px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: var(--space-sm);
+      width: 100%;
+      background: var(--surface-container);
+      border: var(--hairline);
+      border-left: 4px solid var(--primary);
+      border-radius: var(--rounded);
+      padding: var(--space-sm) var(--space-md);
+      text-align: left;
+      cursor: pointer;
+      transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out);
+    }
+    .file-block-btn:hover {
+      background: var(--surface-container-high);
+      border-color: var(--primary);
+    }
+    .file-block-btn.active {
+      background: var(--primary-container);
+      border-color: var(--primary);
+    }
+    .file-block-btn.accent-sage { border-left-color: var(--tertiary); }
+    .file-block-btn.accent-amber { border-left-color: var(--data-3); }
+    .file-block-btn.accent-coral { border-left-color: var(--data-4); }
+    .file-block-btn.accent-violet { border-left-color: var(--data-5); }
+    .file-block-btn.optional {
+      opacity: 0.65;
+      border-style: dashed;
+    }
+    .fb-offset {
+      font-family: var(--font-label);
+      font-size: 0.72rem;
+      color: var(--on-surface-variant);
+    }
+    .fb-main {
+      display: grid;
+      gap: 2px;
+    }
+    .fb-main strong {
+      font-family: var(--font-headline);
+      font-size: 0.95rem;
+      color: var(--on-surface);
+    }
+    .fb-main span {
+      font-family: var(--font-label);
+      font-size: 0.72rem;
+      color: var(--on-surface-variant);
+    }
+    .fb-size {
+      font-family: var(--font-label);
+      font-size: 0.75rem;
+      color: var(--primary);
+      white-space: nowrap;
+    }
+
+    /* Quick Structure Strip */
+    .struct-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-xs);
+    }
+    .struct-tab {
+      background: var(--background);
+      border: var(--hairline);
+      border-radius: var(--rounded);
+      padding: 6px 12px;
+      min-height: 36px;
+      font-family: var(--font-label);
+      font-size: var(--label-size);
+      color: var(--on-surface-variant);
+      cursor: pointer;
+      transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out);
+    }
+    .struct-tab:hover {
+      color: var(--on-surface);
+      background: var(--surface-container-high);
+    }
+    .struct-tab.active {
+      background: var(--cyan-tint);
+      border-color: var(--primary);
+      color: var(--primary);
+      font-weight: 600;
+    }
+
+    /* Level 3 & 4: Split Workspace (Packet Diagram Left + Field Values Inspector Right) */
+    .workspace-split {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+      gap: var(--space-lg);
+      align-items: start;
+    }
+
+    /* Packet-Style Byte Diagram */
+    .packet-card {
+      background: var(--background);
+      border: var(--hairline);
+      border-radius: var(--rounded-lg);
+      padding: var(--space-md);
+      display: grid;
+      gap: var(--space-md);
+    }
+    .packet-meta-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: var(--space-sm);
+      padding-bottom: var(--space-sm);
+      border-bottom: var(--hairline);
+    }
+    .packet-meta-bar code {
+      font-family: var(--font-label);
+      color: var(--primary);
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+    .packet-grid-wrap {
+      display: grid;
+      gap: 4px;
+    }
+    .packet-ruler {
+      display: grid;
+      gap: 4px;
+      font-family: var(--font-label);
+      font-size: 0.68rem;
+      color: var(--on-surface-variant);
+      padding-bottom: 4px;
+      border-bottom: var(--hairline);
+    }
+    .packet-ruler.cols-4 { grid-template-columns: 56px repeat(4, minmax(0, 1fr)); }
+    .packet-ruler.cols-8 { grid-template-columns: 56px repeat(8, minmax(0, 1fr)); }
+    .ruler-byte {
+      text-align: center;
+      background: var(--surface-container-low);
+      border-radius: 4px;
+      padding: 2px 0;
+    }
+    .packet-row {
+      display: grid;
+      gap: 4px;
+      align-items: stretch;
+    }
+    .packet-row.cols-4 { grid-template-columns: 56px repeat(4, minmax(0, 1fr)); }
+    .packet-row.cols-8 { grid-template-columns: 56px repeat(8, minmax(0, 1fr)); }
+    .row-offset {
+      font-family: var(--font-label);
+      font-size: 0.72rem;
+      color: var(--on-surface-variant);
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      padding-right: 6px;
+      font-variant-numeric: tabular-nums;
+    }
+    .pkt-field {
+      background: var(--surface-container);
+      border: var(--hairline);
+      border-radius: var(--rounded);
+      padding: 8px 10px;
+      text-align: left;
+      cursor: pointer;
+      display: grid;
+      gap: 2px;
+      min-height: 52px;
+      transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out);
+      position: relative;
+    }
+    .pkt-field:hover {
+      background: var(--surface-container-high);
+      border-color: var(--primary);
+    }
+    .pkt-field.selected {
+      background: var(--primary-container);
+      border-color: var(--primary);
+      box-shadow: 0 0 0 1px var(--primary);
+    }
+    .pkt-field.has-sub {
+      border-left: 3px solid var(--data-3);
+    }
+    .pkt-field.color-sage { border-left: 3px solid var(--tertiary); }
+    .pkt-field.color-coral { border-left: 3px solid var(--data-4); }
+    .pkt-field.color-violet { border-left: 3px solid var(--data-5); }
+    .pkt-field-name {
+      font-family: var(--font-label);
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--on-surface);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 4px;
+    }
+    .pkt-field-sub {
+      font-family: var(--font-label);
+      font-size: 0.68rem;
+      color: var(--on-surface-variant);
+      display: flex;
+      justify-content: space-between;
+      gap: 4px;
+    }
+    .expand-pill {
+      font-size: 0.64rem;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--amber-tint);
+      color: var(--data-3);
+      border: 1px solid var(--amber-border);
+      white-space: nowrap;
+    }
+
+    /* Sub-packet nested expansion (e.g. e_ident[16], st_info, r_info) */
+    .subpacket-box {
+      background: var(--surface-container-low);
+      border: 1px solid var(--amber-border);
+      border-radius: var(--rounded-lg);
+      padding: var(--space-md);
+      display: grid;
+      gap: var(--space-sm);
+    }
+    .subpacket-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: var(--space-sm);
+    }
+    .subpacket-head strong {
+      font-family: var(--font-label);
+      font-size: 0.85rem;
+      color: var(--data-3);
+    }
+    .sub-grid-16 {
+      display: grid;
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+      gap: 4px;
+    }
+    .sub-byte-btn {
+      background: var(--background);
+      border: var(--hairline);
+      border-radius: 6px;
+      padding: 6px 4px;
+      text-align: center;
+      cursor: pointer;
+      display: grid;
+      gap: 2px;
+      transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out);
+    }
+    .sub-byte-btn:hover {
+      background: var(--surface-container-high);
+      border-color: var(--primary);
+    }
+    .sub-byte-btn.selected {
+      background: var(--primary-container);
+      border-color: var(--primary);
+    }
+    .sub-byte-btn .sb-idx {
+      font-family: var(--font-label);
+      font-size: 0.64rem;
+      color: var(--on-surface-variant);
+    }
+    .sub-byte-btn .sb-name {
+      font-family: var(--font-label);
+      font-size: 0.68rem;
+      color: var(--primary);
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .sub-byte-btn .sb-val {
+      font-family: var(--font-label);
+      font-size: 0.66rem;
+      color: var(--tertiary);
+    }
+
+    .bitfield-bar {
+      display: grid;
+      gap: 4px;
+    }
+    .bitfield-cells {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    /* Level 4: Field Details & Possible Values Inspector */
+    .inspector-card {
+      background: var(--background);
+      border: 1px solid var(--cyan-border);
+      border-radius: var(--rounded-lg);
+      padding: var(--space-lg);
+      display: grid;
+      gap: var(--space-md);
+      position: sticky;
+      top: var(--space-md);
+    }
+    .inspector-top {
+      display: grid;
+      gap: var(--space-xs);
+      padding-bottom: var(--space-sm);
+      border-bottom: var(--hairline);
+    }
+    .inspector-name-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: var(--space-sm);
+    }
+    .inspector-name {
+      font-family: var(--font-label);
+      font-size: 1.15rem;
+      font-weight: 600;
+      color: var(--primary);
+    }
+    .inspector-metrics {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--space-sm);
+    }
+    .metric-mini {
+      background: var(--surface-container-low);
+      border: var(--hairline);
+      border-radius: var(--rounded);
+      padding: var(--space-sm);
+      display: grid;
+      gap: 2px;
+    }
+    .metric-mini .m-lbl {
+      font-family: var(--font-label);
+      font-size: 0.65rem;
+      text-transform: uppercase;
+      letter-spacing: var(--label-tracking);
+      color: var(--on-surface-variant);
+    }
+    .metric-mini .m-val {
+      font-family: var(--font-label);
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--on-surface);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Endianness Live Preview */
+    .endian-box {
+      background: var(--surface-container-low);
+      border: var(--hairline);
+      border-radius: var(--rounded);
+      padding: var(--space-sm) var(--space-md);
+      display: grid;
+      gap: 6px;
+    }
+    .endian-bytes {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .byte-chip {
+      font-family: var(--font-label);
+      font-size: 0.74rem;
+      padding: 3px 8px;
+      border-radius: 4px;
+      background: var(--background);
+      border: var(--hairline);
+      color: var(--tertiary);
+    }
+    .byte-chip small {
+      color: var(--on-surface-variant);
+      margin-right: 4px;
+    }
+
+    /* Possible Values Table */
+    .values-wrap {
+      display: grid;
+      gap: var(--space-sm);
+    }
+    .values-filter {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: var(--space-sm);
+    }
+    .values-filter input {
+      background: var(--surface-container-low);
+      border: var(--hairline);
+      border-radius: var(--rounded);
+      padding: 6px 10px;
+      font-family: var(--font-label);
+      font-size: 0.75rem;
+      min-height: 34px;
+      width: 170px;
+    }
+    .table-scroll {
+      max-height: 400px;
+      overflow-y: auto;
+      border: var(--hairline);
+      border-radius: var(--rounded);
+    }
+    table.val-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+    }
+    table.val-table thead th {
+      position: sticky;
+      top: 0;
+      background: var(--surface-container);
+      font-family: var(--font-label);
+      font-size: 0.68rem;
+      text-transform: uppercase;
+      letter-spacing: var(--label-tracking);
+      color: var(--on-surface-variant);
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: var(--hairline);
+      z-index: 2;
+    }
+    table.val-table tbody td {
+      padding: 8px 10px;
+      border-bottom: var(--hairline);
+      vertical-align: top;
+    }
+    table.val-table tbody tr:last-child td {
+      border-bottom: none;
+    }
+    table.val-table tbody tr:hover {
+      background: var(--surface-container-low);
+    }
+    .val-const {
+      font-family: var(--font-label);
+      color: var(--primary);
+      font-weight: 600;
+      font-size: 0.78rem;
+      word-break: break-word;
+    }
+    .val-num {
+      font-family: var(--font-label);
+      color: var(--tertiary);
+      font-size: 0.76rem;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .val-desc {
+      color: var(--on-surface);
+      font-size: 0.8rem;
+      line-height: 1.4;
+    }
+    .arch-tag {
+      display: inline-block;
+      font-family: var(--font-label);
+      font-size: 0.64rem;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--violet-tint);
+      border: 1px solid var(--violet-border);
+      color: var(--data-5);
+      margin-left: 4px;
+    }
+
+    /* Interactive Bitmask / Hash / StInfo Decoder */
+    .decoder-box {
+      background: var(--surface-container-low);
+      border: 1px solid var(--sage-border);
+      border-radius: var(--rounded);
+      padding: var(--space-md);
+      display: grid;
+      gap: var(--space-sm);
+    }
+    .bit-toggles {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .bit-toggle-btn {
+      background: var(--background);
+      border: var(--hairline);
+      border-radius: var(--rounded);
+      padding: 5px 9px;
+      font-family: var(--font-label);
+      font-size: 0.72rem;
+      color: var(--on-surface-variant);
+      cursor: pointer;
+    }
+    .bit-toggle-btn.on {
+      background: var(--sage-tint);
+      border-color: var(--tertiary);
+      color: var(--tertiary);
+      font-weight: 600;
+    }
+    .decoder-result {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--font-label);
+      font-size: 0.82rem;
+      padding-top: 6px;
+      border-top: var(--hairline);
+    }
+
+    /* Compare Mode Panel */
+    .compare-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-md);
+    }
+
+    /* Source Footer */
+    .sources-footer {
+      border-top: var(--hairline);
+      padding-top: var(--space-md);
+      color: var(--on-surface-variant);
+      font-size: 0.8rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: var(--space-sm);
+    }
+
+    @media (max-width: 980px) {
+      .workspace-split { grid-template-columns: 1fr; }
+      .inspector-card { position: static; }
+      .views-grid { grid-template-columns: 1fr; }
+      .compare-grid { grid-template-columns: 1fr; }
+      .elf-root-card { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 640px) {
+      .app-shell { padding: var(--space-md); }
+      .sub-grid-16 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .file-block-btn { grid-template-columns: 58px minmax(0, 1fr); }
+      .fb-size { grid-column: 2; }
+      .packet-ruler.cols-8, .packet-row.cols-8 {
+        grid-template-columns: 44px repeat(4, minmax(0, 1fr));
+      }
+      .inspector-metrics { grid-template-columns: 1fr; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header & Controls -->
+    <header class="top-header">
+      <div class="header-row">
+        <div class="title-block">
+          <h1>ELF Binary Format Explorer</h1>
+          <p>Zoom from a complete Executable and Linking Format file down through object types, parallel Linking &amp; Execution byte layouts, packet-style struct diagrams, and every possible field value.</p>
+        </div>
+        <div class="controls-bar">
+          <div class="control-group">
+            <span class="control-label">Format Width</span>
+            <div class="segmented" role="group" aria-label="ELF class width">
+              <button type="button" class="seg-btn active" id="btn-w-32" onclick="setWidthMode('32')">32-bit (ELF32)</button>
+              <button type="button" class="seg-btn" id="btn-w-64" onclick="setWidthMode('64')">64-bit (ELF64)</button>
+              <button type="button" class="seg-btn" id="btn-w-diff" onclick="setWidthMode('diff')">Compare 32 vs 64</button>
+            </div>
+          </div>
+          <div class="control-group">
+            <span class="control-label">Byte Order (EI_DATA)</span>
+            <div class="segmented" role="group" aria-label="Endianness">
+              <button type="button" class="seg-btn active" id="btn-e-lsb" onclick="setEndian('LSB')">Little-Endian (LSB)</button>
+              <button type="button" class="seg-btn" id="btn-e-msb" onclick="setEndian('MSB')">Big-Endian (MSB)</button>
+            </div>
+          </div>
+          <div class="control-group search-box-wrap">
+            <label class="control-label" for="global-search">Jump to Field / Constant</label>
+            <input type="text" id="global-search" class="search-input" placeholder="Search e.g. PT_LOAD, st_info, R_ARM, e_entry…" oninput="handleGlobalSearch(this.value)" onfocus="handleGlobalSearch(this.value)" autocomplete="off">
+            <div id="search-results" class="search-results" role="listbox"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Breadcrumb Zoom Navigation -->
+      <nav class="zoom-nav" aria-label="Zoom hierarchy">
+        <div class="breadcrumbs" id="breadcrumbs"></div>
+        <div class="zoom-actions">
+          <button type="button" class="btn-secondary" id="btn-zoom-out" onclick="zoomOut()">Zoom Out</button>
+          <button type="button" class="btn-secondary" onclick="expandAllLevels()">Expand Full Stack</button>
+        </div>
+      </nav>
+    </header>
+
+    <!-- LEVEL 0: Root ELF File -->
+    <section class="panel" id="level-0">
+      <div class="panel-header">
+        <div class="panel-title-group">
+          <span class="step-kicker">Zoom Level 0 — Binary Container</span>
+          <h2 class="panel-title">ELF Object File &amp; Primitive Data Types</h2>
+        </div>
+        <button type="button" class="btn-secondary" id="toggle-l0-btn" onclick="toggleLevel(1)">Collapse Types</button>
+      </div>
+      <div class="elf-root-card">
+        <button type="button" class="root-trigger" onclick="focusLevel(1)">
+          <div class="magic-badge">0x7F 'E' 'L' 'F'<br><small id="root-class-badge">ELFCLASS32</small></div>
+          <div class="root-meta">
+            <strong>Executable and Linking Format (*.o, a.out, *.so, core)</strong>
+            <span id="root-summary-line">Magic header at byte 0x00 · Click to expand all ELF Object File Types (e_type)</span>
+          </div>
+        </button>
+        <div class="prim-strip" id="primitives-strip"></div>
+      </div>
+    </section>
+
+    <!-- LEVEL 1: ELF File Types (e_type) -->
+    <section class="panel" id="level-1">
+      <div class="panel-header">
+        <div class="panel-title-group">
+          <span class="step-kicker">Zoom Level 1 — Object File Taxonomy (e_type)</span>
+          <h2 class="panel-title">Select an ELF File Type to Expand Its Structure</h2>
+          <p class="panel-desc">Each ELF file type configures which headers are mandatory, how virtual addresses behave, and which sections appear in the binary.</p>
+        </div>
+      </div>
+      <div class="types-grid" id="types-grid"></div>
+    </section>
+
+    <!-- LEVEL 2: Parallel File Architecture (Linking vs Execution View) -->
+    <section class="panel" id="level-2">
+      <div class="panel-header">
+        <div class="panel-title-group">
+          <span class="step-kicker" id="l2-kicker">Zoom Level 2 — File Byte Organization</span>
+          <h2 class="panel-title" id="l2-title">Linking View vs. Execution View</h2>
+          <p class="panel-desc" id="l2-desc">Click any structural block below to zoom into its packet-style byte diagram and inspect every field.</p>
+        </div>
+      </div>
+      <div class="views-grid" id="views-grid"></div>
+    </section>
+
+    <!-- LEVEL 3 & 4: Packet Byte Diagram + Field Value Inspector -->
+    <section class="panel" id="level-3">
+      <div class="panel-header">
+        <div class="panel-title-group">
+          <span class="step-kicker">Zoom Level 3 &amp; 4 — Packet Byte Diagram &amp; Possible Values</span>
+          <h2 class="panel-title">Inspect Every Struct, Byte Offset, Bitfield, and Enumerated Value</h2>
+        </div>
+      </div>
+
+      <!-- Direct Structure Selector Tabs -->
+      <div class="struct-tabs" id="struct-tabs" role="tablist" aria-label="ELF Structures"></div>
+
+      <div class="workspace-split">
+        <!-- Left: Packet Byte Diagram + Expandable Sub-Packet -->
+        <div class="packet-card" id="packet-container"></div>
+
+        <!-- Right: Final Expansion — Field Details & All Possible Values -->
+        <aside class="inspector-card" id="inspector-container" aria-live="polite"></aside>
+      </div>
+    </section>
+
+    <footer class="sources-footer">
+      <span>Grounded in TIS Executable and Linking Format (ELF) v1.2, ARM ELF Specification (SWS ESPC 0003 B-02), System V ABI Intel386 Supplement (4th Ed.), and PA-RISC ELF Supplement v1.43 (with standard ELF64 gABI extensions).</span>
+      <span>ELF32 &amp; ELF64 Interactive Reference</span>
+    </footer>
+  </div>
+
+  <script>
+    /* =========================================================================
+       1. DATA MODEL: COMPLETE ELF32 & ELF64 SPECIFICATION
+       ========================================================================= */
+
+    const ELF_PRIMITIVES = [
+      { name: `Elf_Addr`, s32: `4 B (uint32)`, s64: `8 B (uint64)`, desc: `Unsigned program address` },
+      { name: `Elf_Off`, s32: `4 B (uint32)`, s64: `8 B (uint64)`, desc: `Unsigned file offset` },
+      { name: `Elf_Half`, s32: `2 B (uint16)`, s64: `2 B (uint16)`, desc: `Unsigned medium integer` },
+      { name: `Elf_Word`, s32: `4 B (uint32)`, s64: `4 B (uint32)`, desc: `Unsigned integer` },
+      { name: `Elf_Sword`, s32: `4 B (int32)`, s64: `4 B (int32)`, desc: `Signed integer` },
+      { name: `Elf_Xword`, s32: `—`, s64: `8 B (uint64)`, desc: `Unsigned 64-bit integer` },
+      { name: `Elf_Sxword`, s32: `—`, s64: `8 B (int64)`, desc: `Signed 64-bit integer` },
+      { name: `unsigned char`, s32: `1 B (uint8)`, s64: `1 B (uint8)`, desc: `Unsigned small integer` }
+    ];
+
+    const ELF_FILE_TYPES = [
+      {
+        id: `ET_REL`,
+        code: `ET_REL`,
+        val: `1 (0x0001)`,
+        name: `Relocatable File`,
+        summary: `Object file (.o) created by assembler/compiler, suitable for linking with other object files to build an executable or shared object.`,
+        phdr: `Optional (usually absent)`,
+        shdr: `Mandatory`,
+        stValue: `Section offset (or alignment if SHN_COMMON)`,
+        rOffset: `Byte offset within target section`,
+        emphasize: `linking`,
+        tags: [`Section Headers Req.`, `No Phdrs`, `r_offset = sec offset`]
+      },
+      {
+        id: `ET_EXEC`,
+        code: `ET_EXEC`,
+        val: `2 (0x0002)`,
+        name: `Executable File`,
+        summary: `Complete program image ready for OS loading and execution. Segments typically reside at fixed virtual addresses (p_vaddr).`,
+        phdr: `Mandatory`,
+        shdr: `Optional (strippable)`,
+        stValue: `Virtual address (or PLT stub addr)`,
+        rOffset: `Virtual address of storage unit`,
+        emphasize: `execution`,
+        tags: [`Program Headers Req.`, `e_entry valid`, `PT_LOAD + PT_INTERP`]
+      },
+      {
+        id: `ET_DYN`,
+        code: `ET_DYN`,
+        val: `3 (0x0003)`,
+        name: `Shared Object File`,
+        summary: `Dynamic library (.so) or Position-Independent Executable (PIE). Loaded at an OS-chosen base address using PIC (.got, .plt, .dynamic).`,
+        phdr: `Mandatory`,
+        shdr: `Optional (dynamic segment self-describing)`,
+        stValue: `Virtual address relative to base 0`,
+        rOffset: `Virtual address relative to base 0`,
+        emphasize: `execution`,
+        tags: [`PT_DYNAMIC`, `.dynsym / .hash`, `PIC (.got / .plt)`]
+      },
+      {
+        id: `ET_CORE`,
+        code: `ET_CORE`,
+        val: `4 (0x0004)`,
+        name: `Core Dump File`,
+        summary: `Snapshot of a crashed or signaled process memory image and register state. Contents are OS-specific, relying heavily on PT_NOTE and PT_LOAD.`,
+        phdr: `Mandatory`,
+        shdr: `Optional / Absent`,
+        stValue: `N/A`,
+        rOffset: `N/A`,
+        emphasize: `execution`,
+        tags: [`PT_NOTE (registers)`, `PT_LOAD (memory pages)`]
+      },
+      {
+        id: `ET_NONE`,
+        code: `ET_NONE`,
+        val: `0 (0x0000)`,
+        name: `No File Type`,
+        summary: `Placeholder or uninitialized ELF header type indicating no valid object file classification.`,
+        phdr: `None`,
+        shdr: `None`,
+        stValue: `Undefined`,
+        rOffset: `Undefined`,
+        emphasize: `linking`,
+        tags: [`Sentinel / Unknown`]
+      },
+      {
+        id: `ET_PROC`,
+        code: `ET_LOPROC..HIPROC`,
+        val: `0xff00–0xffff`,
+        name: `Processor-Specific`,
+        summary: `Range reserved for architecture-specific object file formats (and 0xfe00–0xfeff ET_LOOS..ET_HIOS for OS-specific extensions).`,
+        phdr: `Processor-defined`,
+        shdr: `Processor-defined`,
+        stValue: `Processor-defined`,
+        rOffset: `Processor-defined`,
+        emphasize: `linking`,
+        tags: [`OS: 0xfe00–0xfeff`, `Proc: 0xff00–0xffff`]
+      }
+    ];
+
+    /* Sub-byte & bitfield expansions */
+    const E_IDENT_BYTES = [
+      { idx: 0, name: `EI_MAG0`, val: `0x7f`, desc: `ELF magic byte 0 (DEL character 0x7f).`, values: [{ c: `ELFMAG0`, v: `0x7f`, d: `Fixed first byte identifying an ELF object file.` }] },
+      { idx: 1, name: `EI_MAG1`, val: `'E'`, desc: `ELF magic byte 1 (ASCII 'E').`, values: [{ c: `ELFMAG1`, v: `0x45 ('E')`, d: `Fixed second byte of ELF magic signature.` }] },
+      { idx: 2, name: `EI_MAG2`, val: `'L'`, desc: `ELF magic byte 2 (ASCII 'L').`, values: [{ c: `ELFMAG2`, v: `0x4c ('L')`, d: `Fixed third byte of ELF magic signature.` }] },
+      { idx: 3, name: `EI_MAG3`, val: `'F'`, desc: `ELF magic byte 3 (ASCII 'F').`, values: [{ c: `ELFMAG3`, v: `0x46 ('F')`, d: `Fixed fourth byte of ELF magic signature.` }] },
+      { idx: 4, name: `EI_CLASS`, val: `1 | 2`, desc: `Identifies the file's class or capacity (32-bit vs 64-bit address space & structures).`, values: [
+        { c: `ELFCLASSNONE`, v: `0`, d: `Invalid class.` },
+        { c: `ELFCLASS32`, v: `1`, d: `32-bit objects; supports machines with files and virtual address spaces up to 4 GB.` },
+        { c: `ELFCLASS64`, v: `2`, d: `64-bit objects; 64-bit addresses, offsets, and extended struct sizes.` }
+      ]},
+      { idx: 5, name: `EI_DATA`, val: `1 | 2`, desc: `Specifies the data encoding (endianness) of processor-specific data in the object file. ARM ELF uniformly uses execution environment byte order.`, values: [
+        { c: `ELFDATANONE`, v: `0`, d: `Invalid data encoding.` },
+        { c: `ELFDATA2LSB`, v: `1`, d: `2's complement, least significant byte at lowest address (Little-Endian; required by Intel386 ABI).` },
+        { c: `ELFDATA2MSB`, v: `2`, d: `2's complement, most significant byte at lowest address (Big-Endian; used by PA-RISC and Big-Endian ARM).` }
+      ]},
+      { idx: 6, name: `EI_VERSION`, val: `1`, desc: `ELF header version number; must match e_version.`, values: [
+        { c: `EV_NONE`, v: `0`, d: `Invalid version.` },
+        { c: `EV_CURRENT`, v: `1`, d: `Current ELF specification version.` }
+      ]},
+      { idx: 7, name: `EI_OSABI`, val: `0..255`, desc: `Operating system and ABI identification (TIS v1.2 marked byte 7 as start of EI_PAD; gABI defines EI_OSABI).`, values: [
+        { c: `ELFOSABI_NONE / SYSV`, v: `0`, d: `UNIX System V ABI (default).` },
+        { c: `ELFOSABI_HPUX`, v: `1`, d: `HP-UX operating system.` },
+        { c: `ELFOSABI_NETBSD`, v: `2`, d: `NetBSD.` },
+        { c: `ELFOSABI_LINUX`, v: `3`, d: `GNU/Linux.` },
+        { c: `ELFOSABI_SOLARIS`, v: `6`, d: `Sun Solaris.` },
+        { c: `ELFOSABI_ARM_AEABI`, v: `64`, d: `ARM EABI.` },
+        { c: `ELFOSABI_ARM`, v: `97`, d: `ARM architecture.` },
+        { c: `ELFOSABI_STANDALONE`, v: `255`, d: `Standalone (embedded) application.` }
+      ]},
+      { idx: 8, name: `EI_ABIVERSION`, val: `0`, desc: `ABI version to distinguish incompatible versions of the ABI specified by EI_OSABI (0 in TIS v1.2 EI_PAD).`, values: [
+        { c: `0`, v: `0x00`, d: `Default / unspecified ABI version.` }
+      ]},
+      { idx: 9, name: `EI_PAD[9]`, val: `0x00`, desc: `Reserved padding byte; set to 0 and ignored by readers.`, values: [{ c: `EI_PAD`, v: `0x00`, d: `Zero padding byte.` }] },
+      { idx: 10, name: `EI_PAD[10]`, val: `0x00`, desc: `Reserved padding byte; set to 0.`, values: [{ c: `EI_PAD`, v: `0x00`, d: `Zero padding byte.` }] },
+      { idx: 11, name: `EI_PAD[11]`, val: `0x00`, desc: `Reserved padding byte; set to 0.`, values: [{ c: `EI_PAD`, v: `0x00`, d: `Zero padding byte.` }] },
+      { idx: 12, name: `EI_PAD[12]`, val: `0x00`, desc: `Reserved padding byte; set to 0.`, values: [{ c: `EI_PAD`, v: `0x00`, d: `Zero padding byte.` }] },
+      { idx: 13, name: `EI_PAD[13]`, val: `0x00`, desc: `Reserved padding byte; set to 0.`, values: [{ c: `EI_PAD`, v: `0x00`, d: `Zero padding byte.` }] },
+      { idx: 14, name: `EI_PAD[14]`, val: `0x00`, desc: `Reserved padding byte; set to 0.`, values: [{ c: `EI_PAD`, v: `0x00`, d: `Zero padding byte.` }] },
+      { idx: 15, name: `EI_PAD[15]`, val: `0x00`, desc: `Final byte of e_ident[EI_NIDENT=16]; set to 0.`, values: [{ c: `EI_PAD`, v: `0x00`, d: `Zero padding byte.` }] }
+    ];
+
+    /* Complete Structure Definitions */
+    const STRUCTURES = {
+      ehdr: {
+        id: `ehdr`,
+        name: `ELF Header`,
+        c32: `Elf32_Ehdr`,
+        c64: `Elf64_Ehdr`,
+        size32: 52,
+        size64: 64,
+        summary: `Fixed at file offset 0x00. Acts as a road map describing machine architecture, entry point, and byte offsets to the Program Header Table and Section Header Table.`,
+        fields: [
+          {
+            id: `e_ident`, name: `e_ident[16]`, type32: `unsigned char[16]`, type64: `unsigned char[16]`,
+            off32: 0, len32: 16, off64: 0, len64: 16, color: `amber`, hasSub: `e_ident`,
+            sampleVal: `0x7f454c46`,
+            desc: `16-byte machine-independent identification array at the very start of the file. Decodes magic number, 32/64-bit class, endianness, and ELF version before parsing any other field.`,
+            values: [
+              { c: `EI_MAG0..EI_MAG3`, v: `0..3`, d: `0x7F, 'E', 'L', 'F' magic bytes.` },
+              { c: `EI_CLASS`, v: `4`, d: `ELFCLASSNONE (0), ELFCLASS32 (1), ELFCLASS64 (2).` },
+              { c: `EI_DATA`, v: `5`, d: `ELFDATANONE (0), ELFDATA2LSB (1), ELFDATA2MSB (2).` },
+              { c: `EI_VERSION`, v: `6`, d: `EV_CURRENT (1).` },
+              { c: `EI_OSABI / EI_ABIVERSION`, v: `7..8`, d: `OS/ABI identification and ABI version (EI_PAD in TIS 1.2).` },
+              { c: `EI_PAD..EI_NIDENT-1`, v: `9..15`, d: `Reserved padding bytes (must be 0x00).` }
+            ]
+          },
+          {
+            id: `e_type`, name: `e_type`, type32: `Elf32_Half`, type64: `Elf64_Half`,
+            off32: 16, len32: 2, off64: 16, len64: 2,
+            sampleVal: `0x0003`,
+            desc: `Identifies the object file type (relocatable, executable, shared object, or core dump).`,
+            values: [
+              { c: `ET_NONE`, v: `0 (0x0000)`, d: `No file type.` },
+              { c: `ET_REL`, v: `1 (0x0001)`, d: `Relocatable object file (.o).` },
+              { c: `ET_EXEC`, v: `2 (0x0002)`, d: `Executable file.` },
+              { c: `ET_DYN`, v: `3 (0x0003)`, d: `Shared object file (.so) or Position-Independent Executable.` },
+              { c: `ET_CORE`, v: `4 (0x0004)`, d: `Core file (process snapshot; contents OS-specific).` },
+              { c: `ET_LOOS..ET_HIOS`, v: `0xfe00–0xfeff`, d: `Operating system-specific semantics.` },
+              { c: `ET_LOPROC..ET_HIPROC`, v: `0xff00–0xffff`, d: `Processor-specific semantics.` }
+            ]
+          },
+          {
+            id: `e_machine`, name: `e_machine`, type32: `Elf32_Half`, type64: `Elf64_Half`,
+            off32: 18, len32: 2, off64: 18, len64: 2,
+            sampleVal: `0x0028`,
+            desc: `Specifies the required target processor architecture for the file.`,
+            values: [
+              { c: `EM_NONE`, v: `0`, d: `No machine.` },
+              { c: `EM_M32`, v: `1`, d: `AT&T WE 32100.` },
+              { c: `EM_SPARC`, v: `2`, d: `SPARC.` },
+              { c: `EM_386`, v: `3`, d: `Intel 80386 Architecture (Intel386 ABI).`, arch: `i386` },
+              { c: `EM_68K`, v: `4`, d: `Motorola 68000.` },
+              { c: `EM_88K`, v: `5`, d: `Motorola 88000.` },
+              { c: `EM_860`, v: `7`, d: `Intel 80860.` },
+              { c: `EM_MIPS`, v: `8`, d: `MIPS RS3000 Big-Endian.` },
+              { c: `EM_MIPS_RS4_BE`, v: `10`, d: `MIPS RS4000 Big-Endian.` },
+              { c: `EM_PARISC`, v: `15`, d: `HP PA-RISC 1.0, 1.1, 2.0.`, arch: `PA-RISC` },
+              { c: `EM_ARM`, v: `40`, d: `ARM / Thumb 32-bit Architecture (ARM EABI).`, arch: `ARM` },
+              { c: `EM_X86_64`, v: `62`, d: `AMD x86-64 architecture.` },
+              { c: `EM_AARCH64`, v: `183`, d: `ARM 64-bit (AArch64) architecture.` },
+              { c: `EM_RISCV`, v: `243`, d: `RISC-V architecture.` }
+            ]
+          },
+          {
+            id: `e_version`, name: `e_version`, type32: `Elf32_Word`, type64: `Elf64_Word`,
+            off32: 20, len32: 4, off64: 20, len64: 4,
+            sampleVal: `0x00000001`,
+            desc: `Identifies the object file format version.`,
+            values: [
+              { c: `EV_NONE`, v: `0`, d: `Invalid version.` },
+              { c: `EV_CURRENT`, v: `1`, d: `Current ELF version (extensions must increase version if incompatible).` }
+            ]
+          },
+          {
+            id: `e_entry`, name: `e_entry`, type32: `Elf32_Addr`, type64: `Elf64_Addr`,
+            off32: 24, len32: 4, off64: 24, len64: 8, color: `sage`,
+            sampleVal: `0x08048100`,
+            desc: `Virtual address to which the system first transfers control, starting the process. Zero if no associated entry point.`,
+            values: [
+              { c: `0`, v: `0x0`, d: `No entry point (typical for shared libraries without entry or relocatable files without SHF_ENTRYSECT).` },
+              { c: `Virtual Address`, v: `Non-zero Addr`, d: `Execution start address in ET_EXEC / ET_DYN. In ARM executables, segment containing entry is flagged PF_ARM_ENTRY.` },
+              { c: `Section Offset`, v: `Offset (ARM ET_REL)`, d: `In ARM relocatable files, offset within the section flagged by SHF_ENTRYSECT (at most 1 entry point).`, arch: `ARM` }
+            ]
+          },
+          {
+            id: `e_phoff`, name: `e_phoff`, type32: `Elf32_Off`, type64: `Elf64_Off`,
+            off32: 28, len32: 4, off64: 32, len64: 8,
+            sampleVal: `0x00000034`,
+            desc: `Program Header Table's file offset in bytes. Typically follows immediately after the ELF header (52 in ELF32, 64 in ELF64) in executables.`,
+            values: [
+              { c: `0`, v: `0x0`, d: `File has no Program Header Table (normal for ET_REL).` },
+              { c: `File Offset`, v: `e.g. 0x34 (32b) / 0x40 (64b)`, d: `Byte offset from file start to Elf_Phdr[] array.` }
+            ]
+          },
+          {
+            id: `e_shoff`, name: `e_shoff`, type32: `Elf32_Off`, type64: `Elf64_Off`,
+            off32: 32, len32: 4, off64: 40, len64: 8,
+            sampleVal: `0x00030d00`,
+            desc: `Section Header Table's file offset in bytes. Mandatory for relocatable files; optional for stripped executables.`,
+            values: [
+              { c: `0`, v: `0x0`, d: `File has no Section Header Table (e.g. stripped executable).` },
+              { c: `File Offset`, v: `> 0`, d: `Byte offset from file start to Elf_Shdr[] array.` }
+            ]
+          },
+          {
+            id: `e_flags`, name: `e_flags`, type32: `Elf32_Word`, type64: `Elf64_Word`,
+            off32: 36, len32: 4, off64: 48, len64: 4, color: `amber`, hasSub: `e_flags`,
+            sampleVal: `0x05000000`,
+            desc: `Processor-specific flags associated with the file. Flag names take the form EF_machine_flag.`,
+            values: [
+              { c: `0`, v: `0x00000000`, d: `No flags defined (always 0 on Intel386 ABI).`, arch: `i386` },
+              { c: `EF_ARM_DYNSYMSUSESEGIDX`, v: `0x00000008`, d: `Dynamic symbols in .dynsym use st_shndx = segment_index + 1.`, arch: `ARM` },
+              { c: `EF_ARM_EABIMASK`, v: `0xff000000`, d: `ARM EABI version mask (e.g. 0x05000000 = EABI v5).`, arch: `ARM` },
+              { c: `EF_PARISC_ARCH / EXT`, v: `0x00000001..0x00000080`, d: `PA-RISC architecture level & instruction extension bits (quadword store, FP I/O, reciprocal sqrt, FDC, halfword parallel, byte-swap, prefetch).`, arch: `PA-RISC` }
+            ]
+          },
+          {
+            id: `e_ehsize`, name: `e_ehsize`, type32: `Elf32_Half`, type64: `Elf64_Half`,
+            off32: 40, len32: 2, off64: 52, len64: 2,
+            sampleVal: `0x0034`,
+            desc: `ELF Header's size in bytes. Allows readers to handle future header growth.`,
+            values: [
+              { c: `sizeof(Elf32_Ehdr)`, v: `52 (0x34)`, d: `Standard size for 32-bit ELF header.` },
+              { c: `sizeof(Elf64_Ehdr)`, v: `64 (0x40)`, d: `Standard size for 64-bit ELF header.` }
+            ]
+          },
+          {
+            id: `e_phentsize`, name: `e_phentsize`, type32: `Elf32_Half`, type64: `Elf64_Half`,
+            off32: 42, len32: 2, off64: 54, len64: 2,
+            sampleVal: `0x0020`,
+            desc: `Size in bytes of one entry in the Program Header Table; all entries have the same size.`,
+            values: [
+              { c: `0`, v: `0`, d: `May be 0 if no Program Header Table.` },
+              { c: `sizeof(Elf32_Phdr)`, v: `32 (0x20)`, d: `Standard 32-bit program header entry size.` },
+              { c: `sizeof(Elf64_Phdr)`, v: `56 (0x38)`, d: `Standard 64-bit program header entry size.` }
+            ]
+          },
+          {
+            id: `e_phnum`, name: `e_phnum`, type32: `Elf32_Half`, type64: `Elf64_Half`,
+            off32: 44, len32: 2, off64: 56, len64: 2,
+            sampleVal: `0x0007`,
+            desc: `Number of entries in the Program Header Table. Product e_phentsize * e_phnum gives table byte size.`,
+            values: [
+              { c: `0`, v: `0`, d: `File has no Program Header Table.` },
+              { c: `1 .. 0xfffe`, v: `1–65534`, d: `Exact count of program header entries.` },
+              { c: `PN_XNUM`, v: `0xffff`, d: `Extended numbering: real count is stored in section 0's sh_info (ELF gABI extension).` }
+            ]
+          },
+          {
+            id: `e_shentsize`, name: `e_shentsize`, type32: `Elf32_Half`, type64: `Elf64_Half`,
+            off32: 46, len32: 2, off64: 58, len64: 2,
+            sampleVal: `0x0028`,
+            desc: `Size in bytes of one entry in the Section Header Table.`,
+            values: [
+              { c: `sizeof(Elf32_Shdr)`, v: `40 (0x28)`, d: `Standard 32-bit section header entry size.` },
+              { c: `sizeof(Elf64_Shdr)`, v: `64 (0x40)`, d: `Standard 64-bit section header entry size.` }
+            ]
+          },
+          {
+            id: `e_shnum`, name: `e_shnum`, type32: `Elf32_Half`, type64: `Elf64_Half`,
+            off32: 48, len32: 2, off64: 60, len64: 2,
+            sampleVal: `0x001d`,
+            desc: `Number of entries in the Section Header Table.`,
+            values: [
+              { c: `0`, v: `0`, d: `No section header table (or >= 0xff00 sections when section 0 sh_size holds real count).` },
+              { c: `1 .. 0xfeff`, v: `1–65279`, d: `Exact number of section headers.` }
+            ]
+          },
+          {
+            id: `e_shstrndx`, name: `e_shstrndx`, type32: `Elf32_Half`, type64: `Elf64_Half`,
+            off32: 50, len32: 2, off64: 62, len64: 2,
+            sampleVal: `0x001c`,
+            desc: `Section header table index of the entry associated with the section name string table (.shstrtab).`,
+            values: [
+              { c: `SHN_UNDEF`, v: `0`, d: `File has no section name string table.` },
+              { c: `1 .. 0xfeff`, v: `Index`, d: `Section index of .shstrtab.` },
+              { c: `SHN_XINDEX`, v: `0xffff`, d: `Real .shstrtab index is >= SHN_LORESERVE and stored in section 0's sh_link.` }
+            ]
+          }
+        ]
+      },
+
+      phdr: {
+        id: `phdr`,
+        name: `Program Header Entry`,
+        c32: `Elf32_Phdr`,
+        c64: `Elf64_Phdr`,
+        size32: 32,
+        size64: 56,
+        summary: `Describes a segment or control block needed to create a running process image. Notice how Elf64_Phdr moves p_flags from offset 0x18 to 0x04 to keep 8-byte alignment for p_offset..p_align!`,
+        fields: [
+          {
+            id: `p_type`, name: `p_type`, type32: `Elf32_Word`, type64: `Elf64_Word`,
+            off32: 0, len32: 4, off64: 0, len64: 4,
+            sampleVal: `0x00000001`,
+            desc: `Tells what kind of segment this array element describes or how to interpret its information.`,
+            values: [
+              { c: `PT_NULL`, v: `0`, d: `Unused entry; other members are undefined. Lets table contain ignored entries.` },
+              { c: `PT_LOAD`, v: `1`, d: `Loadable segment described by p_filesz and p_memsz. Zero-filled if p_memsz > p_filesz.` },
+              { c: `PT_DYNAMIC`, v: `2`, d: `Dynamic linking information (.dynamic segment).` },
+              { c: `PT_INTERP`, v: `3`, d: `Location and size of a null-terminated path name to invoke as program interpreter (e.g. /usr/lib/libc.so.1).` },
+              { c: `PT_NOTE`, v: `4`, d: `Location and size of auxiliary note information.` },
+              { c: `PT_SHLIB`, v: `5`, d: `Reserved with unspecified semantics (non-conforming on System V).` },
+              { c: `PT_PHDR`, v: `6`, d: `Location and size of the Program Header Table itself in file and memory.` },
+              { c: `PT_TLS`, v: `7`, d: `Thread-Local Storage template (gABI extension).` },
+              { c: `PT_LOOS..PT_HIOS`, v: `0x60000000–0x6fffffff`, d: `OS-specific segment types (e.g. PT_GNU_EH_FRAME, PT_GNU_STACK, PT_GNU_RELRO).` },
+              { c: `PT_LOPROC..PT_HIPROC`, v: `0x70000000–0x7fffffff`, d: `Processor-specific semantics.` },
+              { c: `PT_PARISC_ARCHEXT`, v: `0x70000000`, d: `Segment contains .PARISC.archext; must precede PT_LOAD/PT_INTERP.`, arch: `PA-RISC` },
+              { c: `PT_PARISC_UNWIND`, v: `0x70000001`, d: `Segment contains .PARISC.unwind table.`, arch: `PA-RISC` }
+            ]
+          },
+          {
+            id: `p_flags_64_slot`, name: `p_flags (64-bit) / p_offset (32-bit)`,
+            only64: true,
+            idReal: `p_flags`,
+            displayName: `p_flags`,
+            type32: `Elf32_Word`, type64: `Elf64_Word`,
+            off32: 24, len32: 4, off64: 4, len64: 4, color: `amber`, hasSub: `p_flags`,
+            sampleVal: `0x00000005`,
+            desc: `Bitmask flags relevant to the segment. In ELF64, p_flags sits at offset 0x04 right after p_type (4B + 4B) so p_offset aligns cleanly on an 8-byte boundary.`,
+            values: [
+              { c: `PF_X`, v: `0x1`, d: `Execute permission.` },
+              { c: `PF_W`, v: `0x2`, d: `Write permission.` },
+              { c: `PF_R`, v: `0x4`, d: `Read permission.` },
+              { c: `PF_MASKOS`, v: `0x0ff00000`, d: `OS-specific flag bits.` },
+              { c: `PF_MASKPROC`, v: `0xf0000000`, d: `Processor-specific flag bits.` },
+              { c: `PF_PARISC_SBP`, v: `0x08000000`, d: `Segment contains code compiled for static branch prediction.`, arch: `PA-RISC` },
+              { c: `PF_ARM_SB / PI / ENTRY`, v: `Proc flags`, d: `ARM segment uses static base (SB), position-independent (PI), or holds entry point (ENTRY).`, arch: `ARM` }
+            ]
+          },
+          {
+            id: `p_offset`, name: `p_offset`, type32: `Elf32_Off`, type64: `Elf64_Off`,
+            off32: 4, len32: 4, off64: 8, len64: 8,
+            sampleVal: `0x00000100`,
+            desc: `File offset from the beginning of the file at which the first byte of the segment resides. Must be congruent to p_vaddr modulo page size (4KB on i386) or 0 mod 4 on ARM.`,
+            values: [
+              { c: `0 .. file_size`, v: `File Offset`, d: `Must satisfy: p_offset % p_align == p_vaddr % p_align for PT_LOAD.` }
+            ]
+          },
+          {
+            id: `p_vaddr`, name: `p_vaddr`, type32: `Elf32_Addr`, type64: `Elf64_Addr`,
+            off32: 8, len32: 4, off64: 16, len64: 8, color: `sage`,
+            sampleVal: `0x08048100`,
+            desc: `Virtual address at which the first byte of the segment resides in memory.`,
+            values: [
+              { c: `Fixed VAddr`, v: `e.g. 0x08048100`, d: `Executables (ET_EXEC) typically load at fixed p_vaddr.` },
+              { c: `Base-Relative`, v: `e.g. 0x00000200`, d: `Shared objects (ET_DYN) use base-0 relative p_vaddr; loader adds runtime Base Address.` }
+            ]
+          },
+          {
+            id: `p_paddr`, name: `p_paddr`, type32: `Elf32_Addr`, type64: `Elf64_Addr`,
+            off32: 12, len32: 4, off64: 24, len64: 8,
+            sampleVal: `0x00000000`,
+            desc: `Physical address on systems where physical addressing is relevant. Ignored on System V / UNIX; set to 0 by ARM tools.`,
+            values: [
+              { c: `Unspecified / 0`, v: `0x0`, d: `Unused in System V & ARM EABI; used in embedded ROM/firmware loaders.` }
+            ]
+          },
+          {
+            id: `p_filesz`, name: `p_filesz`, type32: `Elf32_Word`, type64: `Elf64_Xword`,
+            off32: 16, len32: 4, off64: 32, len64: 8,
+            sampleVal: `0x0002be00`,
+            desc: `Number of bytes in the file image of the segment; may be zero (e.g. pure .bss segment).`,
+            values: [
+              { c: `>= 0`, v: `Byte count`, d: `Must be <= p_memsz for valid PT_LOAD segments.` }
+            ]
+          },
+          {
+            id: `p_memsz`, name: `p_memsz`, type32: `Elf32_Word`, type64: `Elf64_Xword`,
+            off32: 20, len32: 4, off64: 40, len64: 8,
+            sampleVal: `0x0002be00`,
+            desc: `Number of bytes in the memory image of the segment. Excess bytes beyond p_filesz (such as .bss) are zero-initialized at load time.`,
+            values: [
+              { c: `>= p_filesz`, v: `Byte count`, d: `p_memsz - p_filesz bytes are zero-filled for uninitialized data (.bss).` }
+            ]
+          },
+          {
+            id: `p_flags`, name: `p_flags`, type32: `Elf32_Word`, type64: `Elf64_Word`,
+            only32: true,
+            off32: 24, len32: 4, off64: 4, len64: 4, color: `amber`, hasSub: `p_flags`,
+            sampleVal: `0x00000005`,
+            desc: `Bitmask flags relevant to the segment (read, write, execute, and OS/processor flags).`,
+            values: [
+              { c: `PF_X`, v: `0x1`, d: `Execute permission.` },
+              { c: `PF_W`, v: `0x2`, d: `Write permission.` },
+              { c: `PF_R`, v: `0x4`, d: `Read permission.` },
+              { c: `PF_MASKOS`, v: `0x0ff00000`, d: `OS-specific flag bits.` },
+              { c: `PF_MASKPROC`, v: `0xf0000000`, d: `Processor-specific flag bits.` },
+              { c: `PF_PARISC_SBP`, v: `0x08000000`, d: `Compiled for static branch prediction.`, arch: `PA-RISC` },
+              { c: `PF_ARM_SB / PI / ENTRY`, v: `Proc flags`, d: `ARM static base (SB), position-independent (PI), or entry segment (ENTRY).`, arch: `ARM` }
+            ]
+          },
+          {
+            id: `p_align`, name: `p_align`, type32: `Elf32_Word`, type64: `Elf64_Xword`,
+            off32: 28, len32: 4, off64: 48, len64: 8,
+            sampleVal: `0x00001000`,
+            desc: `Alignment value in file and memory. Must be 0 or 1 (no alignment) or a positive power of 2.`,
+            values: [
+              { c: `0 or 1`, v: `0x0 / 0x1`, d: `No alignment constraint.` },
+              { c: `>= 4 (ARM)`, v: `4, 8, 16, 32…`, d: `ARM and Thumb loadable segments are at least 4-byte word-aligned.`, arch: `ARM` },
+              { c: `0x1000 (4 KB)`, v: `4096`, d: `Intel386 ABI page alignment ensuring p_vaddr ≡ p_offset (mod 4 KB).`, arch: `i386` }
+            ]
+          }
+        ]
+      },
+
+      shdr: {
+        id: `shdr`,
+        name: `Section Header Entry`,
+        c32: `Elf32_Shdr`,
+        c64: `Elf64_Shdr`,
+        size32: 40,
+        size64: 64,
+        summary: `Each section in the linking view has one entry in the Section Header Table. Index 0 (SHN_UNDEF) is always an inactive SHT_NULL entry.`,
+        fields: [
+          {
+            id: `sh_name`, name: `sh_name`, type32: `Elf32_Word`, type64: `Elf64_Word`,
+            off32: 0, len32: 4, off64: 0, len64: 4,
+            sampleVal: `0x0000001b`,
+            desc: `Byte index into the section header string table (.shstrtab, designated by e_shstrndx), giving a null-terminated section name.`,
+            values: [
+              { c: `0`, v: `0x0`, d: `No name / null string.` },
+              { c: `Index > 0`, v: `Offset into .shstrtab`, d: `Null-terminated name such as .text, .data, .bss, .symtab, .dynamic.` }
+            ]
+          },
+          {
+            id: `sh_type`, name: `sh_type`, type32: `Elf32_Word`, type64: `Elf64_Word`,
+            off32: 4, len32: 4, off64: 4, len64: 4, color: `sage`,
+            sampleVal: `0x00000001`,
+            desc: `Categorizes the section's contents and semantics.`,
+            values: [
+              { c: `SHT_NULL`, v: `0`, d: `Inactive section header with no associated section.` },
+              { c: `SHT_PROGBITS`, v: `1`, d: `Program-defined bytes (.text, .data, .rodata, .plt, .got, .init, .fini).` },
+              { c: `SHT_SYMTAB`, v: `2`, d: `Full symbol table for static link editing.` },
+              { c: `SHT_STRTAB`, v: `3`, d: `Null-terminated string table (.strtab, .shstrtab, .dynstr).` },
+              { c: `SHT_RELA`, v: `4`, d: `Relocation entries with explicit addends (Elf_Rela).` },
+              { c: `SHT_HASH`, v: `5`, d: `Symbol hash table for dynamic linking.` },
+              { c: `SHT_DYNAMIC`, v: `6`, d: `Dynamic linking information (.dynamic).` },
+              { c: `SHT_NOTE`, v: `7`, d: `Auxiliary file notes (.note).` },
+              { c: `SHT_NOBITS`, v: `8`, d: `Occupies 0 bytes in file, allocates sh_size zeroed bytes in memory (.bss).` },
+              { c: `SHT_REL`, v: `9`, d: `Relocation entries without explicit addends (Elf_Rel).` },
+              { c: `SHT_SHLIB`, v: `10`, d: `Reserved with unspecified semantics.` },
+              { c: `SHT_DYNSYM`, v: `11`, d: `Minimal symbol table dedicated to dynamic linking.` },
+              { c: `SHT_INIT_ARRAY / FINI_ARRAY`, v: `14 / 15`, d: `Array of pointers to initialization / termination functions.` },
+              { c: `SHT_LOPROC..SHT_HIPROC`, v: `0x70000000–0x7fffffff`, d: `Processor-specific section types (e.g. SHT_PARISC_EXT, SHT_PARISC_UNWIND, SHT_ARM_EXIDX).` },
+              { c: `SHT_LOUSER..SHT_HIUSER`, v: `0x80000000–0xffffffff`, d: `Reserved for application programs.` }
+            ]
+          },
+          {
+            id: `sh_flags`, name: `sh_flags`, type32: `Elf32_Word`, type64: `Elf64_Xword`,
+            off32: 8, len32: 4, off64: 8, len64: 8, color: `amber`, hasSub: `sh_flags`,
+            sampleVal: `0x00000006`,
+            desc: `1-bit flags describing miscellaneous section attributes (writable, memory-allocated, executable, etc.).`,
+            values: [
+              { c: `SHF_WRITE`, v: `0x1`, d: `Section contains data that should be writable during process execution.` },
+              { c: `SHF_ALLOC`, v: `0x2`, d: `Section occupies memory during process execution.` },
+              { c: `SHF_EXECINSTR`, v: `0x4`, d: `Section contains executable machine instructions.` },
+              { c: `SHF_MERGE`, v: `0x10`, d: `Data may be merged by linker to eliminate duplication.` },
+              { c: `SHF_STRINGS`, v: `0x20`, d: `Elements are null-terminated character strings.` },
+              { c: `SHF_INFO_LINK`, v: `0x40`, d: `sh_info holds a section header table index.` },
+              { c: `SHF_LINK_ORDER`, v: `0x80`, d: `Special ordering requirement for link editors.` },
+              { c: `SHF_GROUP / SHF_TLS`, v: `0x200 / 0x400`, d: `Member of a section group / holds Thread-Local Storage.` },
+              { c: `SHF_MASKOS`, v: `0x0ff00000`, d: `OS-specific attributes.` },
+              { c: `SHF_MASKPROC`, v: `0xf0000000`, d: `Processor-specific attributes.` },
+              { c: `SHF_PARISC_SHORT / HUGE / SBP`, v: `0x20000000 / 0x40000000 / 0x80000000`, d: `PA-RISC gp-relative short/far placement and static branch prediction.`, arch: `PA-RISC` },
+              { c: `SHF_ENTRYSECT`, v: `0x10000000`, d: `ARM relocatable section containing entry point.`, arch: `ARM` }
+            ]
+          },
+          {
+            id: `sh_addr`, name: `sh_addr`, type32: `Elf32_Addr`, type64: `Elf64_Addr`,
+            off32: 12, len32: 4, off64: 16, len64: 8,
+            sampleVal: `0x08048100`,
+            desc: `If the section appears in the memory image of a process (SHF_ALLOC), this holds the virtual address of its first byte; otherwise 0.`,
+            values: [
+              { c: `0`, v: `0x0`, d: `Not mapped into memory (or relocatable ET_REL section).` },
+              { c: `Virtual Address`, v: `> 0`, d: `Runtime memory address for allocated sections.` }
+            ]
+          },
+          {
+            id: `sh_offset`, name: `sh_offset`, type32: `Elf32_Off`, type64: `Elf64_Off`,
+            off32: 16, len32: 4, off64: 24, len64: 8,
+            sampleVal: `0x00000100`,
+            desc: `Byte offset from the beginning of the file to the first byte in the section. For SHT_NOBITS (.bss), it gives the conceptual offset even though it takes 0 file bytes.`,
+            values: [
+              { c: `File Offset`, v: `0 .. file_size`, d: `Actual file offset (conceptual for SHT_NOBITS).` }
+            ]
+          },
+          {
+            id: `sh_size`, name: `sh_size`, type32: `Elf32_Word`, type64: `Elf64_Xword`,
+            off32: 20, len32: 4, off64: 32, len64: 8,
+            sampleVal: `0x000024a0`,
+            desc: `Section size in bytes. Unless sh_type is SHT_NOBITS, the section occupies sh_size bytes in the file.`,
+            values: [
+              { c: `0 .. N`, v: `Byte count`, d: `Memory size (for SHT_NOBITS, file size is 0 despite non-zero sh_size).` }
+            ]
+          },
+          {
+            id: `sh_link`, name: `sh_link`, type32: `Elf32_Word`, type64: `Elf64_Word`,
+            off32: 24, len32: 4, off64: 40, len64: 4, color: `violet`,
+            sampleVal: `0x00000005`,
+            desc: `Section header table index link, whose interpretation depends on sh_type (Figure 3-12).`,
+            values: [
+              { c: `SHT_DYNAMIC`, v: `String table index`, d: `Section index of string table used by dynamic entries.` },
+              { c: `SHT_HASH`, v: `Symbol table index`, d: `Section index of symbol table (.dynsym) to which hash applies.` },
+              { c: `SHT_REL / SHT_RELA`, v: `Symbol table index`, d: `Section index of associated symbol table.` },
+              { c: `SHT_SYMTAB / SHT_DYNSYM`, v: `String table index`, d: `Section index of associated string table (.strtab / .dynstr).` },
+              { c: `Other types`, v: `SHN_UNDEF (0)`, d: `No link.` }
+            ]
+          },
+          {
+            id: `sh_info`, name: `sh_info`, type32: `Elf32_Word`, type64: `Elf64_Word`,
+            off32: 28, len32: 4, off64: 44, len64: 4, color: `violet`,
+            sampleVal: `0x0000000c`,
+            desc: `Extra section information, whose interpretation depends on sh_type.`,
+            values: [
+              { c: `SHT_REL / SHT_RELA`, v: `Target section index`, d: `Section index of the section to which relocations apply (e.g. .text).` },
+              { c: `SHT_SYMTAB / SHT_DYNSYM`, v: `First non-local index`, d: `One greater than symbol table index of last STB_LOCAL symbol.` },
+              { c: `SHT_PARISC_UNWIND`, v: `Code section index`, d: `Section index of code section to which unwind entries apply.`, arch: `PA-RISC` },
+              { c: `Section 0 (SHN_UNDEF)`, v: `Extended e_phnum`, d: `If e_phnum == PN_XNUM (0xffff), holds real program header count.` },
+              { c: `Other types`, v: `0`, d: `Zero.` }
+            ]
+          },
+          {
+            id: `sh_addralign`, name: `sh_addralign`, type32: `Elf32_Word`, type64: `Elf64_Xword`,
+            off32: 32, len32: 4, off64: 48, len64: 8,
+            sampleVal: `0x00000010`,
+            desc: `Address alignment constraint for the section. Must be 0, 1, or a positive integer power of 2; sh_addr must be congruent to 0 mod sh_addralign.`,
+            values: [
+              { c: `0 or 1`, v: `0 / 1`, d: `No alignment constraints.` },
+              { c: `Power of 2`, v: `4, 8, 16, 4096…`, d: `sh_addr % sh_addralign == 0.` }
+            ]
+          },
+          {
+            id: `sh_entsize`, name: `sh_entsize`, type32: `Elf32_Word`, type64: `Elf64_Xword`,
+            off32: 36, len32: 4, off64: 56, len64: 8,
+            sampleVal: `0x00000018`,
+            desc: `For sections holding a table of fixed-size entries (e.g., symbol table, relocations, dynamic array), holds the byte size of each entry; otherwise 0.`,
+            values: [
+              { c: `0`, v: `0`, d: `Section does not hold fixed-size entries (e.g. .text, .data, .strtab).` },
+              { c: `16 / 24`, v: `Sym entry size`, d: `Elf32_Sym = 16 B, Elf64_Sym = 24 B.` },
+              { c: `8 / 16`, v: `Rel / Dyn entry size`, d: `Elf32_Rel = 8 B, Elf64_Rel = 16 B; Elf32_Dyn = 8 B, Elf64_Dyn = 16 B.` },
+              { c: `12 / 24`, v: `Rela entry size`, d: `Elf32_Rela = 12 B, Elf64_Rela = 24 B.` }
+            ]
+          }
+        ]
+      },
+
+      sym: {
+        id: `sym`,
+        name: `Symbol Table Entry`,
+        c32: `Elf32_Sym`,
+        c64: `Elf64_Sym`,
+        size32: 16,
+        size64: 24,
+        summary: `Used in .symtab (static linking) and .dynsym (dynamic linking). Index 0 (STN_UNDEF) is always an all-zero undefined entry. Notice how Elf64_Sym moves st_info, st_other, and st_shndx before st_value so 64-bit st_value and st_size align on 8-byte boundaries!`,
+        fields: [
+          {
+            id: `st_name`, name: `st_name`, type32: `Elf32_Word`, type64: `Elf64_Word`,
+            off32: 0, len32: 4, off64: 0, len64: 4,
+            sampleVal: `0x00000042`,
+            desc: `Index into the object file's symbol string table (.strtab or .dynstr). Zero indicates an unnamed symbol.`,
+            values: [
+              { c: `0`, v: `0x0`, d: `Symbol has no name (e.g. STN_UNDEF or STT_SECTION).` },
+              { c: `Index > 0`, v: `String offset`, d: `Null-terminated symbol identifier (e.g. "main", "printf").` }
+            ]
+          },
+          {
+            id: `st_info_64`, name: `st_info`, only64: true,
+            type32: `unsigned char`, type64: `unsigned char`,
+            off32: 12, len32: 1, off64: 4, len64: 1, color: `amber`, hasSub: `st_info`,
+            sampleVal: `0x12`,
+            desc: `Packs Symbol Binding (upper 4 bits: ELF_ST_BIND) and Symbol Type (lower 4 bits: ELF_ST_TYPE) into a single byte: (bind << 4) + (type & 0xf).`,
+            values: [
+              { c: `STB_LOCAL`, v: `bind = 0 (0x0_)`, d: `Local symbol; not visible outside object file.` },
+              { c: `STB_GLOBAL`, v: `bind = 1 (0x1_)`, d: `Global symbol visible to all object files being combined.` },
+              { c: `STB_WEAK`, v: `bind = 2 (0x2_)`, d: `Weak symbol; resembles global, but lower precedence than global.` },
+              { c: `STT_NOTYPE / OBJECT / FUNC`, v: `type = 0 / 1 / 2`, d: `Unspecified / data object / function or executable code.` },
+              { c: `STT_SECTION / FILE`, v: `type = 3 / 4`, d: `Section symbol / source file name (STB_LOCAL, SHN_ABS).` },
+              { c: `STT_PARISC_MILLI`, v: `type = 13`, d: `PA-RISC millicode routine entry point (no export stub built).`, arch: `PA-RISC` }
+            ]
+          },
+          {
+            id: `st_other_64`, name: `st_other`, only64: true,
+            type32: `unsigned char`, type64: `unsigned char`,
+            off32: 13, len32: 1, off64: 5, len64: 1,
+            sampleVal: `0x00`,
+            desc: `Defines symbol visibility (bits 0..1 via ELF_ST_VISIBILITY). Historically 0 with no defined meaning in TIS 1.2.`,
+            values: [
+              { c: `STV_DEFAULT`, v: `0`, d: `Visibility specified by binding type.` },
+              { c: `STV_INTERNAL`, v: `1`, d: `Processor-specific hidden class.` },
+              { c: `STV_HIDDEN`, v: `2`, d: `Not visible to other components; prevents preemption.` },
+              { c: `STV_PROTECTED`, v: `3`, d: `Visible to other components but cannot be preempted.` }
+            ]
+          },
+          {
+            id: `st_shndx_64`, name: `st_shndx`, only64: true,
+            type32: `Elf32_Half`, type64: `Elf64_Half`,
+            off32: 14, len32: 2, off64: 6, len64: 2, color: `violet`,
+            sampleVal: `0x000d`,
+            desc: `Section header table index to which the symbol is defined in relation, or a special reserved index.`,
+            values: [
+              { c: `SHN_UNDEF`, v: `0`, d: `Undefined symbol; linker/loader must resolve from another file.` },
+              { c: `Section Index`, v: `1 .. 0xfeff`, d: `Normal section index (or ARM segment index n+1 if EF_ARM_DYNSYMSUSESEGIDX).` },
+              { c: `SHN_LOPROC..HIPROC`, v: `0xff00–0xff1f`, d: `Processor-specific special section indices.` },
+              { c: `SHN_ABS`, v: `0xfff1`, d: `Absolute value; will not change during relocation.` },
+              { c: `SHN_COMMON`, v: `0xfff2`, d: `Unallocated common block; st_value gives alignment constraint.` },
+              { c: `SHN_XINDEX`, v: `0xffff`, d: `Escape value when section index >= SHN_LORESERVE (stored in SHT_SYMTAB_SHNDX).` }
+            ]
+          },
+          {
+            id: `st_value`, name: `st_value`, type32: `Elf32_Addr`, type64: `Elf64_Addr`,
+            off32: 4, len32: 4, off64: 8, len64: 8, color: `sage`,
+            sampleVal: `0x080484b0`,
+            desc: `Value of the symbol. Meaning shifts depending on object file type and st_shndx.`,
+            values: [
+              { c: `ET_REL (SHN_COMMON)`, v: `Alignment`, d: `Alignment constraint in bytes (e.g. 4, 8, 16).` },
+              { c: `ET_REL (Defined)`, v: `Section Offset`, d: `Byte offset from start of section st_shndx.` },
+              { c: `ET_EXEC / ET_DYN`, v: `Virtual Address`, d: `Runtime/link-time virtual address (section number irrelevant).` },
+              { c: `ET_EXEC (SHN_UNDEF)`, v: `PLT Address / 0`, d: `If non-zero on undefined function, virtual address of its PLT stub (used for canonical function pointer equality).` }
+            ]
+          },
+          {
+            id: `st_size`, name: `st_size`, type32: `Elf32_Word`, type64: `Elf64_Xword`,
+            off32: 8, len32: 4, off64: 16, len64: 8,
+            sampleVal: `0x0000003c`,
+            desc: `Byte size associated with the symbol (e.g. object size in bytes or function machine code length). 0 if unknown or no size.`,
+            values: [
+              { c: `0`, v: `0`, d: `Symbol has no size or unknown size.` },
+              { c: `> 0`, v: `Byte count`, d: `Number of bytes occupied by object or function.` }
+            ]
+          },
+          {
+            id: `st_info`, name: `st_info`, only32: true,
+            type32: `unsigned char`, type64: `unsigned char`,
+            off32: 12, len32: 1, off64: 4, len64: 1, color: `amber`, hasSub: `st_info`,
+            sampleVal: `0x12`,
+            desc: `Packs Symbol Binding (upper 4 bits: ELF32_ST_BIND) and Symbol Type (lower 4 bits: ELF32_ST_TYPE) into 1 byte.`,
+            values: [
+              { c: `STB_LOCAL`, v: `bind = 0 (0x0_)`, d: `Local symbol; not visible outside object file.` },
+              { c: `STB_GLOBAL`, v: `bind = 1 (0x1_)`, d: `Global symbol visible to all object files.` },
+              { c: `STB_WEAK`, v: `bind = 2 (0x2_)`, d: `Weak symbol; overridden by STB_GLOBAL of same name.` },
+              { c: `STT_NOTYPE / OBJECT / FUNC`, v: `type = 0 / 1 / 2`, d: `Unspecified / data object / function code.` },
+              { c: `STT_SECTION / FILE`, v: `type = 3 / 4`, d: `Section symbol / source file name.` },
+              { c: `STT_PARISC_MILLI`, v: `type = 13`, d: `PA-RISC millicode routine entry point.`, arch: `PA-RISC` }
+            ]
+          },
+          {
+            id: `st_other`, name: `st_other`, only32: true,
+            type32: `unsigned char`, type64: `unsigned char`,
+            off32: 13, len32: 1, off64: 5, len64: 1,
+            sampleVal: `0x00`,
+            desc: `Symbol visibility (0 = STV_DEFAULT in TIS 1.2).`,
+            values: [
+              { c: `STV_DEFAULT`, v: `0`, d: `Default visibility.` },
+              { c: `STV_INTERNAL / HIDDEN / PROTECTED`, v: `1 / 2 / 3`, d: `Restricted symbol visibility for dynamic linking.` }
+            ]
+          },
+          {
+            id: `st_shndx`, name: `st_shndx`, only32: true,
+            type32: `Elf32_Half`, type64: `Elf64_Half`,
+            off32: 14, len32: 2, off64: 6, len64: 2, color: `violet`,
+            sampleVal: `0x000d`,
+            desc: `Section header table index (or special section constant) defining this symbol.`,
+            values: [
+              { c: `SHN_UNDEF`, v: `0`, d: `Undefined symbol (external reference).` },
+              { c: `Section Index`, v: `1 .. 0xfeff`, d: `Section index (or ARM segment n+1 if EF_ARM_DYNSYMSUSESEGIDX).` },
+              { c: `SHN_ABS`, v: `0xfff1`, d: `Absolute constant value; unaffected by relocation.` },
+              { c: `SHN_COMMON`, v: `0xfff2`, d: `Unallocated common block.` },
+              { c: `SHN_XINDEX`, v: `0xffff`, d: `Extended section index in SHT_SYMTAB_SHNDX.` }
+            ]
+          }
+        ]
+      },
+
+      rel: {
+        id: `rel`,
+        name: `Relocation Entry (Rel / Rela)`,
+        c32: `Elf32_Rel (8B) / Elf32_Rela (12B)`,
+        c64: `Elf64_Rel (16B) / Elf64_Rela (24B)`,
+        size32: 12,
+        size64: 24,
+        summary: `Connects symbolic references with definitions. SHT_REL stores the addend implicitly inside the target storage unit; SHT_RELA (mandatory on PA-RISC & x86-64) includes an explicit r_addend field.`,
+        fields: [
+          {
+            id: `r_offset`, name: `r_offset`, type32: `Elf32_Addr`, type64: `Elf64_Addr`,
+            off32: 0, len32: 4, off64: 0, len64: 8, color: `sage`,
+            sampleVal: `0x08049ff4`,
+            desc: `Location at which to apply the relocation action.`,
+            values: [
+              { c: `ET_REL`, v: `Section Offset`, d: `Byte offset from start of target section (sh_info) to storage unit.` },
+              { c: `ET_EXEC / ET_DYN`, v: `Virtual Address`, d: `Virtual address of storage unit affected by dynamic relocation.` },
+              { c: `ARM R_ARM_RBASE`, v: `0`, d: `Ignored by consumer when r_info type is R_ARM_RBASE (segment switch directive).`, arch: `ARM` }
+            ]
+          },
+          {
+            id: `r_info`, name: `r_info`, type32: `Elf32_Word`, type64: `Elf64_Xword`,
+            off32: 4, len32: 4, off64: 8, len64: 8, color: `amber`, hasSub: `r_info`,
+            sampleVal: `0x00000407`,
+            desc: `Encodes both the symbol table index (ELF_R_SYM) and processor-specific relocation type (ELF_R_TYPE). In ELF32: 24-bit sym + 8-bit type. In ELF64: 32-bit sym + 32-bit type.`,
+            values: [
+              { c: `R_386_NONE / 32 / PC32`, v: `0 / 1 / 2`, d: `No reloc / S + A / S + A - P (Intel386).`, arch: `i386` },
+              { c: `R_386_GOT32 / PLT32`, v: `3 / 4`, d: `G + A (GOT offset) / L + A - P (PLT entry).`, arch: `i386` },
+              { c: `R_386_COPY`, v: `5`, d: `Copy object from shared lib to executable .bss at runtime.`, arch: `i386` },
+              { c: `R_386_GLOB_DAT / JMP_SLOT`, v: `6 / 7`, d: `Set GOT / PLT entry to symbol address S.`, arch: `i386` },
+              { c: `R_386_RELATIVE`, v: `8`, d: `B + A (adjust pointer by runtime shared object base address B; sym=0).`, arch: `i386` },
+              { c: `R_386_GOTOFF / GOTPC`, v: `9 / 10`, d: `S + A - GOT / GOT + A - P.`, arch: `i386` },
+              { c: `R_ARM_NONE / PC24 / ABS32`, v: `0 / 1 / 2`, d: `Dependency marker / ARM BL branch / 32-bit word.`, arch: `ARM` },
+              { c: `R_ARM_COPY / GLOB_DAT / JUMP_SLOT`, v: `20 / 21 / 22`, d: `Dynamic copy / GOT slot / PLT slot.`, arch: `ARM` },
+              { c: `R_ARM_RELATIVE / GOTOFF / GOTPC / GOT32 / PLT32`, v: `23..27`, d: `Base adjust / GOT offset / GOT addr / GOT entry / PLT entry.`, arch: `ARM` },
+              { c: `R_ARM_RBASE`, v: `ARM EABI`, d: `Informs consumer that subsequent relocations apply to source segment (ELF32_R_SYM - 1).`, arch: `ARM` },
+              { c: `PARISC DIR32/64, FPTR64, TPREL64, IPLT, EPLT, COPY`, v: `PA-RISC`, d: `PA-RISC dynamic relocations; EPLT creates 16B (addr, gp) function descriptor.`, arch: `PA-RISC` }
+            ]
+          },
+          {
+            id: `r_addend`, name: `r_addend (Rela only)`, type32: `Elf32_Sword`, type64: `Elf64_Sxword`,
+            off32: 8, len32: 4, off64: 16, len64: 8, color: `coral`,
+            sampleVal: `0x00000000`,
+            desc: `Constant signed addend added to compute the relocated value. Present only in SHT_RELA (Elf_Rela) entries; omitted in SHT_REL (Elf_Rel).`,
+            values: [
+              { c: `Signed Integer`, v: `int32 / int64`, d: `Explicit addend A. Mandatory on PA-RISC (due to small immediate instruction fields) and x86-64.` }
+            ]
+          }
+        ]
+      },
+
+      dyn: {
+        id: `dyn`,
+        name: `Dynamic Section Entry`,
+        c32: `Elf32_Dyn`,
+        c64: `Elf64_Dyn`,
+        size32: 8,
+        size64: 16,
+        summary: `The .dynamic section (pointed to by PT_DYNAMIC and labeled _DYNAMIC[]) is a DT_NULL-terminated array of tagged entries guiding the runtime dynamic linker.`,
+        fields: [
+          {
+            id: `d_tag`, name: `d_tag`, type32: `Elf32_Sword`, type64: `Elf64_Sxword`,
+            off32: 0, len32: 4, off64: 0, len64: 8, color: `amber`,
+            sampleVal: `0x00000001`,
+            desc: `Self-identifying tag determining whether d_un holds an integer value (d_val) or virtual address (d_ptr).`,
+            values: [
+              { c: `DT_NULL`, v: `0`, d: `Marks the end of the _DYNAMIC[] array (mandatory).` },
+              { c: `DT_NEEDED`, v: `1 (d_val)`, d: `String table offset of a needed shared library name (order matters).` },
+              { c: `DT_PLTRELSZ`, v: `2 (d_val)`, d: `Total byte size of PLT relocation entries.` },
+              { c: `DT_PLTGOT`, v: `3 (d_ptr)`, d: `Address of .plt / .got (on PA-RISC, specifies load module gp value).` },
+              { c: `DT_HASH`, v: `4 (d_ptr)`, d: `Address/offset of symbol hash table (.hash).` },
+              { c: `DT_STRTAB`, v: `5 (d_ptr)`, d: `Address/offset of dynamic string table (.dynstr).` },
+              { c: `DT_SYMTAB`, v: `6 (d_ptr)`, d: `Address/offset of dynamic symbol table (.dynsym).` },
+              { c: `DT_RELA / RELASZ / RELAENT`, v: `7 / 8 / 9`, d: `Address, total byte size, and entry size of SHT_RELA table.` },
+              { c: `DT_STRSZ / DT_SYMENT`, v: `10 / 11`, d: `Byte size of string table / byte size of one symbol entry (16B or 24B).` },
+              { c: `DT_INIT / DT_FINI`, v: `12 / 13 (d_ptr)`, d: `Address of initialization / termination function.` },
+              { c: `DT_SONAME`, v: `14 (d_val)`, d: `String table offset of this shared object's name.` },
+              { c: `DT_RPATH`, v: `15 (d_val)`, d: `Library search path string offset (unused in ARM EABI).` },
+              { c: `DT_SYMBOLIC`, v: `16 (ignored)`, d: `Dynamic linker searches shared object itself before executable.` },
+              { c: `DT_REL / RELSZ / RELENT`, v: `17 / 18 / 19`, d: `Address, total byte size, and entry size of SHT_REL table.` },
+              { c: `DT_PLTREL`, v: `20 (d_val)`, d: `Type of PLT relocations: DT_REL (17) or DT_RELA (7).` },
+              { c: `DT_DEBUG`, v: `21 (d_ptr)`, d: `Reserved for debugger rendezvous.` },
+              { c: `DT_TEXTREL`, v: `22 (ignored)`, d: `Relocations may modify a non-writable segment.` },
+              { c: `DT_JMPREL`, v: `23 (d_ptr)`, d: `Address of PLT-only relocations (enables lazy binding).` },
+              { c: `DT_BIND_NOW`, v: `24 (ignored)`, d: `Force eager binding before transferring control (overrides lazy binding).` },
+              { c: `DT_INIT_ARRAY / FINI_ARRAY (+SZ)`, v: `25..28`, d: `Array of initializer/finalizer pointers and sizes (used by HP-UX PA-RISC).`, arch: `PA-RISC` },
+              { c: `DT_LOPROC..DT_HIPROC`, v: `0x70000000–0x7fffffff`, d: `Processor-specific dynamic tags.` }
+            ]
+          },
+          {
+            id: `d_un`, name: `d_un (d_val / d_ptr)`, type32: `union {Word, Addr}`, type64: `union {Xword, Addr}`,
+            off32: 4, len32: 4, off64: 8, len64: 8, color: `sage`,
+            sampleVal: `0x0000007a`,
+            desc: `Union interpreted as either an integer value/offset (d_val) or a link-time virtual address (d_ptr) adjusted by runtime Base Address.`,
+            values: [
+              { c: `d_val`, v: `Elf_Word / Elf_Xword`, d: `Integer value, byte size, or string table index.` },
+              { c: `d_ptr`, v: `Elf_Addr`, d: `Program virtual address; dynamic linker adds Base Address B (no reloc entries exist for .dynamic).` }
+            ]
+          }
+        ]
+      },
+
+      hash: {
+        id: `hash`,
+        name: `Symbol Hash Table (.hash)`,
+        c32: `Elf32_HashTable`,
+        c64: `Elf32_Word[] (SYSV Hash)`,
+        size32: 24,
+        size64: 24,
+        summary: `Accelerates dynamic symbol lookup in O(1) average time. Contains 32-bit bucket[] and chain[] arrays holding symbol table indices, indexed via elf_hash(name) % nbucket.`,
+        fields: [
+          {
+            id: `nbucket`, name: `nbucket`, type32: `Elf32_Word`, type64: `Elf32_Word`,
+            off32: 0, len32: 4, off64: 0, len64: 4, color: `sage`,
+            sampleVal: `0x00000005`,
+            desc: `Number of hash buckets in the bucket[] array. Can be any convenient size.`,
+            values: [{ c: `>= 1`, v: `uint32`, d: `Bucket array length; hash index = elf_hash(name) % nbucket.` }]
+          },
+          {
+            id: `nchain`, name: `nchain`, type32: `Elf32_Word`, type64: `Elf32_Word`,
+            off32: 4, len32: 4, off64: 4, len64: 4, color: `sage`,
+            sampleVal: `0x00000010`,
+            desc: `Number of entries in chain[]. Must equal the number of symbol table entries in .dynsym.`,
+            values: [{ c: `== .dynsym count`, v: `uint32`, d: `1-to-1 correspondence between chain[i] and symbol[i].` }]
+          },
+          {
+            id: `bucket`, name: `bucket[nbucket]`, type32: `Elf32_Word[]`, type64: `Elf32_Word[]`,
+            off32: 8, len32: 8, off64: 8, len64: 8, color: `amber`, hasSub: `elf_hash`,
+            sampleVal: `0x00000003`,
+            desc: `Each bucket entry holds the first symbol table index in that hash bucket, or STN_UNDEF (0) if empty.`,
+            values: [
+              { c: `STN_UNDEF (0)`, v: `0`, d: `Empty bucket / end of collision chain.` },
+              { c: `Symbol Index`, v: `1 .. nchain-1`, d: `Head symbol index for this bucket.` }
+            ]
+          },
+          {
+            id: `chain`, name: `chain[nchain]`, type32: `Elf32_Word[]`, type64: `Elf32_Word[]`,
+            off32: 16, len32: 8, off64: 16, len64: 8, color: `violet`,
+            sampleVal: `0x00000000`,
+            desc: `Collision chain links: chain[y] holds the next symbol index after symbol y in the same bucket, terminating at STN_UNDEF (0).`,
+            values: [
+              { c: `STN_UNDEF (0)`, v: `0`, d: `End of collision chain.` },
+              { c: `Next Symbol Index`, v: `1 .. nchain-1`, d: `Next candidate symbol to compare against name.` }
+            ]
+          }
+        ]
+      },
+
+      note: {
+        id: `note`,
+        name: `Note Section Entry (.note / PT_NOTE)`,
+        c32: `Elf32_Nhdr + name + desc`,
+        c64: `Elf64_Nhdr + name + desc`,
+        size32: 24,
+        size64: 24,
+        summary: `Holds vendor-specific auxiliary metadata (build IDs, ABI tags, or core dump register state). Both name and desc are padded to 4-byte alignment.`,
+        fields: [
+          {
+            id: `n_namesz`, name: `namesz`, type32: `Elf32_Word`, type64: `Elf64_Word`,
+            off32: 0, len32: 4, off64: 0, len64: 4,
+            sampleVal: `0x00000007`,
+            desc: `Byte length of the null-terminated owner name (not including 4-byte alignment padding). 0 if no name.`,
+            values: [{ c: `0 .. N`, v: `uint32`, d: `Length of name[] including trailing '\\0'.` }]
+          },
+          {
+            id: `n_descsz`, name: `descsz`, type32: `Elf32_Word`, type64: `Elf64_Word`,
+            off32: 4, len32: 4, off64: 4, len64: 4,
+            sampleVal: `0x00000008`,
+            desc: `Byte length of the note descriptor payload (not including 4-byte alignment padding). 0 if no descriptor.`,
+            values: [{ c: `0 .. N`, v: `uint32`, d: `Length of desc[] payload.` }]
+          },
+          {
+            id: `n_type`, name: `type`, type32: `Elf32_Word`, type64: `Elf64_Word`,
+            off32: 8, len32: 4, off64: 8, len64: 4, color: `amber`,
+            sampleVal: `0x00000001`,
+            desc: `Interpretation of desc, scoped by the vendor name. Must be non-negative.`,
+            values: [
+              { c: `NT_PRSTATUS`, v: `1 (Core)`, d: `Process status / general registers in ET_CORE.` },
+              { c: `NT_GNU_ABI_TAG`, v: `1 ("GNU")`, d: `Minimum OS kernel ABI version.` },
+              { c: `NT_GNU_BUILD_ID`, v: `3 ("GNU")`, d: `Unique cryptographic build identifier.` }
+            ]
+          },
+          {
+            id: `n_name`, name: `name[namesz] + pad`, type32: `char[] (4B align)`, type64: `char[] (4B align)`,
+            off32: 12, len32: 4, off64: 12, len64: 8, color: `sage`,
+            sampleVal: `0x58595a00`,
+            desc: `Null-terminated vendor identifier (e.g. "XYZ Co\\0" + pad), padded to a 4-byte boundary.`,
+            values: [{ c: `ASCII + '\\0'`, v: `Vendor String`, d: `Identifies owner namespace to avoid type collisions.` }]
+          },
+          {
+            id: `n_desc`, name: `desc[descsz] + pad`, type32: `byte[] (4B align)`, type64: `byte[] (4B align)`,
+            off32: 16, len32: 8, off64: 20, len64: 4, color: `violet`,
+            sampleVal: `0x00000000`,
+            desc: `Arbitrary descriptor data defined by (name, type), padded to a 4-byte boundary.`,
+            values: [{ c: `Opaque Payload`, v: `descsz bytes`, d: `Interpreted according to (name, type).` }]
+          }
+        ]
+      },
+
+      strtab: {
+        id: `strtab`,
+        name: `String Table (.strtab / .shstrtab / .dynstr)`,
+        c32: `unsigned char[]`,
+        c64: `unsigned char[]`,
+        size32: 25,
+        size64: 25,
+        summary: `Flat sequence of null-terminated character strings (TIS Figure 3-14 example: 25 bytes). Byte 0 is always '\\0' (empty/unnamed), and the final byte must be '\\0'. Substring tail sharing is permitted.`,
+        fields: [
+          {
+            id: `str_0`, name: `Index 0 ('\\0')`, type32: `char`, type64: `char`,
+            off32: 0, len32: 1, off64: 0, len64: 1, color: `coral`,
+            sampleVal: `0x00`,
+            desc: `First byte (index 0) is defined to hold '\\0', representing an empty or null name.`,
+            values: [{ c: `0x00`, v: `'\\0'`, d: `Mandatory leading null byte.` }]
+          },
+          {
+            id: `str_1`, name: `"name.\\0"`, type32: `char[6]`, type64: `char[6]`,
+            off32: 1, len32: 6, off64: 1, len64: 6, color: `sage`,
+            sampleVal: `0x6e616d65`,
+            desc: `String at index 1 ("name.").`,
+            values: [{ c: `Index 1`, v: `"name."`, d: `Terminated by '\\0' at byte 6.` }]
+          },
+          {
+            id: `str_7`, name: `"Variable\\0" (tail "able")`, type32: `char[9]`, type64: `char[9]`,
+            off32: 7, len32: 9, off64: 7, len64: 9, color: `amber`,
+            sampleVal: `0x56617269`,
+            desc: `Index 7 yields "Variable", while index 11 inside the same bytes yields substring "able" — demonstrating ELF string tail-merging!`,
+            values: [
+              { c: `Index 7`, v: `"Variable"`, d: `Full symbol name.` },
+              { c: `Index 11`, v: `"able"`, d: `Shared suffix substring inside "Variable".` }
+            ]
+          },
+          {
+            id: `str_16`, name: `"able\\0"`, type32: `char[5]`, type64: `char[5]`,
+            off32: 16, len32: 5, off64: 16, len64: 5,
+            sampleVal: `0x61626c65`,
+            desc: `Duplicate string "able" at index 16 (strings may appear more than once or remain unreferenced).`,
+            values: [{ c: `Index 16`, v: `"able"`, d: `Independent occurrence.` }]
+          },
+          {
+            id: `str_21`, name: `"\\0xx\\0"`, type32: `char[4]`, type64: `char[4]`,
+            off32: 21, len32: 4, off64: 21, len64: 4, color: `violet`,
+            sampleVal: `0x00787800`,
+            desc: `Unreferenced padding/strings followed by final mandatory '\\0' at index 24.`,
+            values: [{ c: `Index 24`, v: `'\\0'`, d: `Null string / mandatory trailing terminator.` }]
+          }
+        ]
+      },
+
+      sections: {
+        id: `sections`,
+        name: `Standard & Special Sections`,
+        c32: `Section Directory`,
+        c64: `Section Directory`,
+        size32: 48,
+        size64: 48,
+        summary: `Pre-defined ELF sections (with dot '.' prefix reserved for system). Grouped below by role: Program Code & Data, Dynamic Linking, and Symbol/Debug Metadata.`,
+        fields: [
+          {
+            id: `sec_text`, name: `.text`, type32: `SHT_PROGBITS`, type64: `SHT_PROGBITS`,
+            off32: 0, len32: 4, off64: 0, len64: 8, color: `sage`,
+            sampleVal: `0x00000006`,
+            desc: `Executable machine instructions and inline literal pools. Flags: SHF_ALLOC + SHF_EXECINSTR.`,
+            values: [
+              { c: `sh_type`, v: `SHT_PROGBITS (1)`, d: `Program-defined machine code.` },
+              { c: `sh_flags`, v: `SHF_ALLOC | SHF_EXECINSTR (0x6)`, d: `Loaded into read-only executable PT_LOAD segment.` }
+            ]
+          },
+          {
+            id: `sec_rodata`, name: `.rodata / .rodata1`, type32: `SHT_PROGBITS`, type64: `SHT_PROGBITS`,
+            off32: 4, len32: 4, off64: 8, len64: 8,
+            sampleVal: `0x00000002`,
+            desc: `Read-only constants and string literals placed in a non-writable segment.`,
+            values: [
+              { c: `sh_type`, v: `SHT_PROGBITS (1)`, d: `Program-defined read-only data.` },
+              { c: `sh_flags`, v: `SHF_ALLOC (0x2)`, d: `Mapped into read-only PT_LOAD segment.` }
+            ]
+          },
+          {
+            id: `sec_data`, name: `.data / .data1`, type32: `SHT_PROGBITS`, type64: `SHT_PROGBITS`,
+            off32: 8, len32: 4, off64: 16, len64: 8, color: `amber`,
+            sampleVal: `0x00000003`,
+            desc: `Initialized writable global/static data contributing to memory image.`,
+            values: [
+              { c: `sh_type`, v: `SHT_PROGBITS (1)`, d: `Initialized data bytes in file.` },
+              { c: `sh_flags`, v: `SHF_ALLOC | SHF_WRITE (0x3)`, d: `Mapped into writable PT_LOAD data segment.` }
+            ]
+          },
+          {
+            id: `sec_bss`, name: `.bss`, type32: `SHT_NOBITS`, type64: `SHT_NOBITS`,
+            off32: 12, len32: 4, off64: 24, len64: 8, color: `coral`,
+            sampleVal: `0x00000003`,
+            desc: `Uninitialized data zero-filled by OS at program startup. Occupies 0 bytes in file (SHT_NOBITS), increasing p_memsz beyond p_filesz.`,
+            values: [
+              { c: `sh_type`, v: `SHT_NOBITS (8)`, d: `Zero bytes on disk.` },
+              { c: `sh_flags`, v: `SHF_ALLOC | SHF_WRITE (0x3)`, d: `Appended at end of writable PT_LOAD segment.` }
+            ]
+          },
+          {
+            id: `sec_got_plt`, name: `.got & .plt`, type32: `SHT_PROGBITS`, type64: `SHT_PROGBITS`,
+            off32: 16, len32: 4, off64: 32, len64: 8, color: `violet`,
+            sampleVal: `0x00000003`,
+            desc: `.got (Global Offset Table, SHF_ALLOC+SHF_WRITE) holds absolute addresses for PIC; .plt (Procedure Linkage Table, SHF_ALLOC+SHF_EXECINSTR) holds lazy/eager call trampolines.`,
+            values: [
+              { c: `.got`, v: `SHT_PROGBITS | ALLOC+WRITE`, d: `Indexed via _GLOBAL_OFFSET_TABLE_ and updated by R_*_GLOB_DAT.` },
+              { c: `.plt`, v: `SHT_PROGBITS | ALLOC+EXECINSTR`, d: `Call stubs resolved via R_*_JMP_SLOT / DT_JMPREL.` }
+            ]
+          },
+          {
+            id: `sec_init_fini`, name: `.init & .fini`, type32: `SHT_PROGBITS`, type64: `SHT_PROGBITS`,
+            off32: 20, len32: 4, off64: 40, len64: 8, color: `sage`,
+            sampleVal: `0x00000006`,
+            desc: `Executable process initialization (runs before main) and termination (runs via atexit) code/arrays.`,
+            values: [
+              { c: `.init / .fini`, v: `SHT_PROGBITS | ALLOC+EXECINSTR`, d: `Dependencies initialize before dependents; termination runs in reverse order.` },
+              { c: `.init_array / .fini_array`, v: `SHT_INIT_ARRAY / FINI_ARRAY`, d: `Function pointer arrays (PA-RISC HP-UX & modern ELF).`, arch: `PA-RISC` }
+            ]
+          },
+          {
+            id: `sec_interp`, name: `.interp`, type32: `SHT_PROGBITS`, type64: `SHT_PROGBITS`,
+            off32: 24, len32: 4, off64: 48, len64: 8,
+            sampleVal: `0x00000002`,
+            desc: `Holds null-terminated pathname of dynamic linker / program interpreter (e.g. /usr/lib/libc.so.1 on Intel386 ABI).`,
+            values: [
+              { c: `sh_type / flags`, v: `SHT_PROGBITS | [SHF_ALLOC]`, d: `Mapped by PT_INTERP during exec().` }
+            ]
+          },
+          {
+            id: `sec_debug`, name: `.debug / .line / .comment`, type32: `SHT_PROGBITS`, type64: `SHT_PROGBITS`,
+            off32: 28, len32: 4, off64: 56, len64: 8,
+            sampleVal: `0x00000000`,
+            desc: `Non-allocated (no SHF_ALLOC) symbolic debugging tables, source-line mappings, and compiler/tool version comments.`,
+            values: [
+              { c: `.debug* / .line / .comment`, v: `SHT_PROGBITS | flags = none`, d: `Ignored during program execution; stripped in release binaries.` }
+            ]
+          }
+        ]
+      }
+    };
+
+    /* File Layout Blocks for Level 2 (Linking View vs Execution View) */
+    const LINKING_VIEW_BLOCKS = [
+      { off: `0x00`, title: `ELF Header`, sub: `Elf_Ehdr — file road map (e_shoff, e_shnum)`, struct: `ehdr`, size32: `52 B`, size64: `64 B`, accent: `` },
+      { off: `0x34 / 0x40`, title: `Program Header Table`, sub: `Elf_Phdr[] — optional in ET_REL`, struct: `phdr`, size32: `0 B (opt)`, size64: `0 B (opt)`, accent: `optional` },
+      { off: `Sec 1..k`, title: `.text / .rodata / .data / .bss`, sub: `Code & data sections (SHT_PROGBITS / SHT_NOBITS)`, struct: `sections`, size32: `Variable`, size64: `Variable`, accent: `accent-sage` },
+      { off: `Sec k+1`, title: `.symtab (Static Symbol Table)`, sub: `Elf_Sym[] — all local & global symbols`, struct: `sym`, size32: `16 B / ent`, size64: `24 B / ent`, accent: `accent-amber` },
+      { off: `Sec k+2`, title: `.rel.* / .rela.*`, sub: `Elf_Rel / Elf_Rela — fixups for static linker`, struct: `rel`, size32: `8–12 B / ent`, size64: `16–24 B / ent`, accent: `accent-coral` },
+      { off: `Sec k+3`, title: `.strtab & .shstrtab`, sub: `Null-terminated symbol & section names`, struct: `strtab`, size32: `Variable`, size64: `Variable`, accent: `accent-violet` },
+      { off: `Sec k+4`, title: `.note / .comment / .debug`, sub: `Metadata, ABI tags, and debug info`, struct: `note`, size32: `Variable`, size64: `Variable`, accent: `` },
+      { off: `e_shoff`, title: `Section Header Table`, sub: `Elf_Shdr[] — mandatory for linking`, struct: `shdr`, size32: `40 B / ent`, size64: `64 B / ent`, accent: `accent-amber` }
+    ];
+
+    const EXECUTION_VIEW_BLOCKS = [
+      { off: `0x00`, title: `ELF Header`, sub: `Elf_Ehdr — entry point e_entry & e_phoff`, struct: `ehdr`, size32: `52 B`, size64: `64 B`, accent: `` },
+      { off: `e_phoff`, title: `Program Header Table`, sub: `Elf_Phdr[] — mandatory segment table`, struct: `phdr`, size32: `32 B / ent`, size64: `56 B / ent`, accent: `accent-amber` },
+      { off: `PT_INTERP`, title: `Interpreter Segment (.interp)`, sub: `Path to runtime dynamic linker`, struct: `sections`, size32: `String`, size64: `String`, accent: `` },
+      { off: `PT_LOAD #1`, title: `Text Segment (PF_R | PF_X)`, sub: `.text, .rodata, .plt, .hash, .dynsym, .dynstr`, struct: `sections`, size32: `Page-aligned`, size64: `Page-aligned`, accent: `accent-sage` },
+      { off: `PT_LOAD #2`, title: `Data Segment (PF_R | PF_W)`, sub: `.data, .dynamic, .got, .bss (p_memsz > p_filesz)`, struct: `sections`, size32: `Page-aligned`, size64: `Page-aligned`, accent: `accent-coral` },
+      { off: `PT_DYNAMIC`, title: `Dynamic Segment (.dynamic)`, sub: `Elf_Dyn[] — DT_NEEDED, DT_SYMTAB, DT_REL*`, struct: `dyn`, size32: `8 B / ent`, size64: `16 B / ent`, accent: `accent-amber` },
+      { off: `In Seg`, title: `.hash & .dynsym & .rel.dyn`, sub: `Runtime symbol hash, dynsym, & relocations`, struct: `hash`, size32: `O(1) lookup`, size64: `O(1) lookup`, accent: `accent-violet` },
+      { off: `PT_NOTE`, title: `Note Segment (.note)`, sub: `Build ID, ABI tag, or Core Dump state`, struct: `note`, size32: `4B aligned`, size64: `4B aligned`, accent: `` },
+      { off: `e_shoff`, title: `Section Header Table`, sub: `Elf_Shdr[] — optional at runtime (strippable)`, struct: `shdr`, size32: `40 B / ent`, size64: `64 B / ent`, accent: `optional` }
+    ];
+
+    /* Bitmask Decoder Definitions */
+    const DECODERS = {
+      p_flags: {
+        title: `Interactive Segment Permission Bitmask (p_flags)`,
+        bits: [
+          { name: `PF_R`, val: 0x4, desc: `Read` },
+          { name: `PF_W`, val: 0x2, desc: `Write` },
+          { name: `PF_X`, val: 0x1, desc: `Execute` },
+          { name: `PF_PARISC_SBP`, val: 0x08000000, desc: `Static Branch Pred.` }
+        ],
+        initial: 0x5
+      },
+      sh_flags: {
+        title: `Interactive Section Attribute Bitmask (sh_flags)`,
+        bits: [
+          { name: `SHF_WRITE`, val: 0x1, desc: `Writable` },
+          { name: `SHF_ALLOC`, val: 0x2, desc: `In Memory` },
+          { name: `SHF_EXECINSTR`, val: 0x4, desc: `Executable` },
+          { name: `SHF_MERGE`, val: 0x10, desc: `Mergeable` },
+          { name: `SHF_STRINGS`, val: 0x20, desc: `Strings` },
+          { name: `SHF_INFO_LINK`, val: 0x40, desc: `sh_info link` },
+          { name: `SHF_TLS`, val: 0x400, desc: `Thread-Local` }
+        ],
+        initial: 0x6
+      }
+    };
+
+    const ST_BIND_LIST = [
+      { v: 0, n: `STB_LOCAL`, d: `Local to translation unit` },
+      { v: 1, n: `STB_GLOBAL`, d: `Visible across all linked objects` },
+      { v: 2, n: `STB_WEAK`, d: `Global with lower precedence` },
+      { v: 10, n: `STB_LOPROC (10)`, d: `Processor-specific` }
+    ];
+    const ST_TYPE_LIST = [
+      { v: 0, n: `STT_NOTYPE`, d: `Type not specified` },
+      { v: 1, n: `STT_OBJECT`, d: `Data object (variable, array)` },
+      { v: 2, n: `STT_FUNC`, d: `Function / executable code` },
+      { v: 3, n: `STT_SECTION`, d: `Associated with a section` },
+      { v: 4, n: `STT_FILE`, d: `Source file name` },
+      { v: 5, n: `STT_COMMON`, d: `Uninitialized common block` },
+      { v: 6, n: `STT_TLS`, d: `Thread-local storage entity` },
+      { v: 13, n: `STT_PARISC_MILLI`, d: `PA-RISC millicode routine` }
+    ];
+
+    /* =========================================================================
+       2. APPLICATION STATE
+       ========================================================================= */
+    const state = {
+      widthMode: `32`,         // '32' | '64' | 'diff'
+      endian: `LSB`,           // 'LSB' | 'MSB'
+      maxExpandedLevel: 4,     // 0..4
+      selectedType: `ET_DYN`,
+      selectedStruct: `ehdr`,
+      selectedFieldId: `e_ident`,
+      subExpanded: `e_ident`,  // 'e_ident' | 'st_info' | 'r_info' | 'p_flags' | 'sh_flags' | 'elf_hash' | null
+      selectedIdentByte: 4,    // 0..15 inside e_ident
+      valueFilter: ``,
+      decoderMasks: { p_flags: 0x5, sh_flags: 0x6 },
+      stBind: 1,
+      stType: 2,
+      relSym: 4,
+      relType: 7,
+      hashInput: `printf`,
+      hashBuckets: 17
+    };
+
+    /* =========================================================================
+       3. CONTROLS & NAVIGATION HANDLERS (Hoisted function declarations)
+       ========================================================================= */
+    function setWidthMode(mode) {
+      state.widthMode = mode;
+      const b32 = document.getElementById(`btn-w-32`);
+      const b64 = document.getElementById(`btn-w-64`);
+      const bdiff = document.getElementById(`btn-w-diff`);
+      if (b32) b32.classList.toggle(`active`, mode === `32`);
+      if (b64) b64.classList.toggle(`active`, mode === `64`);
+      if (bdiff) bdiff.classList.toggle(`active`, mode === `diff`);
+
+      const badge = document.getElementById(`root-class-badge`);
+      if (badge) badge.textContent = mode === `64` ? `ELFCLASS64` : (mode === `diff` ? `32 vs 64` : `ELFCLASS32`);
+
+      ensureValidSelectedField();
+      renderAll();
+    }
+
+    function setEndian(end) {
+      state.endian = end;
+      const bl = document.getElementById(`btn-e-lsb`);
+      const bm = document.getElementById(`btn-e-msb`);
+      if (bl) bl.classList.toggle(`active`, end === `LSB`);
+      if (bm) bm.classList.toggle(`active`, end === `MSB`);
+      renderInspector();
+    }
+
+    function focusLevel(lvl) {
+      if (state.maxExpandedLevel < lvl) state.maxExpandedLevel = lvl;
+      renderAll();
+      const el = document.getElementById(`level-${lvl}`);
+      if (el) el.scrollIntoView({ behavior: `smooth`, block: `nearest` });
+    }
+
+    function toggleLevel(lvl) {
+      state.maxExpandedLevel = state.maxExpandedLevel >= lvl ? lvl - 1 : 4;
+      renderAll();
+    }
+
+    function zoomOut() {
+      if (state.maxExpandedLevel > 0) {
+        state.maxExpandedLevel -= 1;
+        renderAll();
+      }
+    }
+
+    function expandAllLevels() {
+      state.maxExpandedLevel = 4;
+      renderAll();
+    }
+
+    function selectElfType(typeId) {
+      state.selectedType = typeId;
+      if (state.maxExpandedLevel < 2) state.maxExpandedLevel = 2;
+      renderAll();
+      const el = document.getElementById(`level-2`);
+      if (el) el.scrollIntoView({ behavior: `smooth`, block: `nearest` });
+    }
+
+    function selectStruct(structId, fieldId) {
+      state.selectedStruct = structId;
+      state.maxExpandedLevel = 4;
+      state.valueFilter = ``;
+      const st = STRUCTURES[structId];
+      if (st) {
+        const visibleFields = getVisibleFields(st);
+        const match = fieldId ? visibleFields.find(f => f.id === fieldId || f.idReal === fieldId) : null;
+        const target = match || visibleFields[0];
+        if (target) {
+          state.selectedFieldId = target.id;
+          state.subExpanded = target.hasSub || null;
+        }
+      }
+      renderAll();
+      const el = document.getElementById(`level-3`);
+      if (el) el.scrollIntoView({ behavior: `smooth`, block: `nearest` });
+    }
+
+    function selectField(fieldId) {
+      state.selectedFieldId = fieldId;
+      state.valueFilter = ``;
+      const st = STRUCTURES[state.selectedStruct];
+      if (st) {
+        const fld = st.fields.find(f => f.id === fieldId);
+        if (fld && fld.hasSub) {
+          state.subExpanded = fld.hasSub;
+        } else {
+          state.subExpanded = null;
+        }
+      }
+      renderPacketAndInspector();
+      renderBreadcrumbs();
+    }
+
+    function selectIdentByte(idx) {
+      state.selectedIdentByte = idx;
+      state.selectedFieldId = `e_ident`;
+      state.subExpanded = `e_ident`;
+      renderPacketAndInspector();
+      renderBreadcrumbs();
+    }
+
+    function filterValues(val) {
+      state.valueFilter = val;
+      renderValuesTableOnly();
+    }
+
+    function toggleBitFlag(decoderKey, bitVal) {
+      const cur = state.decoderMasks[decoderKey] || 0;
+      state.decoderMasks[decoderKey] = cur ^ bitVal;
+      renderInspector();
+    }
+
+    function updateStInfo(part, val) {
+      if (part === `bind`) state.stBind = parseInt(val, 10);
+      if (part === `type`) state.stType = parseInt(val, 10);
+      renderPacketDiagram();
+      renderInspector();
+    }
+
+    function updateRInfo(part, val) {
+      const num = Math.max(0, parseInt(val, 10) || 0);
+      if (part === `sym`) state.relSym = num;
+      if (part === `type`) state.relType = num;
+      renderPacketDiagram();
+      renderInspector();
+    }
+
+    function updateHashName(val) {
+      state.hashInput = val;
+      renderHashOutput();
+    }
+
+    function updateHashBuckets(val) {
+      state.hashBuckets = Math.max(1, parseInt(val, 10) || 1);
+      renderHashOutput();
+    }
+
+    function handleGlobalSearch(q) {
+      const box = document.getElementById(`search-results`);
+      if (!box) return;
+      const term = (q || ``).trim().toLowerCase();
+      if (!term) {
+        box.classList.remove(`open`);
+        box.innerHTML = ``;
+        return;
+      }
+      const hits = [];
+      Object.values(STRUCTURES).forEach(st => {
+        if (st.name.toLowerCase().includes(term) || st.c32.toLowerCase().includes(term) || st.c64.toLowerCase().includes(term)) {
+          hits.push({ label: st.name, sub: `${st.c32} / ${st.c64}`, structId: st.id, fieldId: null });
+        }
+        st.fields.forEach(f => {
+          if (f.only64 && state.widthMode === `32`) return;
+          if (f.only32 && state.widthMode === `64`) return;
+          const matchField = f.name.toLowerCase().includes(term) || f.desc.toLowerCase().includes(term);
+          const matchVal = (f.values || []).find(v => v.c.toLowerCase().includes(term) || v.d.toLowerCase().includes(term));
+          if (matchField || matchVal) {
+            hits.push({
+              label: `${st.id}.${f.displayName || f.name}`,
+              sub: matchVal ? `${matchVal.c} (${matchVal.v})` : st.name,
+              structId: st.id,
+              fieldId: f.id
+            });
+          }
+        });
+      });
+      E_IDENT_BYTES.forEach(b => {
+        if (b.name.toLowerCase().includes(term) || (b.values || []).some(v => v.c.toLowerCase().includes(term))) {
+          hits.push({ label: `e_ident[${b.idx}] · ${b.name}`, sub: `ELF Header Identification`, structId: `ehdr`, fieldId: `e_ident`, identIdx: b.idx });
+        }
+      });
+
+      const unique = hits.slice(0, 14);
+      if (!unique.length) {
+        box.innerHTML = `<div class="search-item"><span>No matching ELF structures, fields, or constants</span></div>`;
+        box.classList.add(`open`);
+        return;
+      }
+      box.innerHTML = unique.map((h, i) => `
+        <button type="button" class="search-item" onclick="jumpToSearchHit('${h.structId}', '${h.fieldId || ''}', ${h.identIdx !== undefined ? h.identIdx : -1})">
+          <code>${escapeHtml(h.label)}</code>
+          <span>${escapeHtml(h.sub)}</span>
+        </button>
+      `).join(``);
+      box.classList.add(`open`);
+    }
+
+    function jumpToSearchHit(structId, fieldId, identIdx) {
+      const box = document.getElementById(`search-results`);
+      if (box) box.classList.remove(`open`);
+      if (identIdx >= 0) {
+        state.selectedIdentByte = identIdx;
+      }
+      selectStruct(structId, fieldId || null);
+    }
+
+    document.addEventListener(`click`, function(e) {
+      const wrap = document.querySelector(`.search-box-wrap`);
+      const box = document.getElementById(`search-results`);
+      if (wrap && box && !wrap.contains(e.target)) {
+        box.classList.remove(`open`);
+      }
+    });
+
+    /* =========================================================================
+       4. HELPERS
+       ========================================================================= */
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, `&amp;`)
+        .replace(/</g, `&lt;`)
+        .replace(/>/g, `&gt;`)
+        .replace(/"/g, `&quot;`);
+    }
+
+    function elfHash(name) {
+      let h = 0;
+      for (let i = 0; i < name.length; i++) {
+        h = ((h << 4) + name.charCodeAt(i)) >>> 0;
+        const g = h & 0xf0000000;
+        if (g !== 0) h = (h ^ (g >>> 24)) >>> 0;
+        h = (h & (~g)) >>> 0;
+      }
+      return h >>> 0;
+    }
+
+    function getVisibleFields(st, forceWidth) {
+      const w = forceWidth || (state.widthMode === `64` ? `64` : `32`);
+      return st.fields.filter(f => {
+        if (w === `32` && f.only64) return false;
+        if (w === `64` && f.only32) return false;
+        return true;
+      });
+    }
+
+    function ensureValidSelectedField() {
+      const st = STRUCTURES[state.selectedStruct];
+      if (!st) return;
+      const visible = getVisibleFields(st);
+      const found = visible.find(f => f.id === state.selectedFieldId);
+      if (!found) {
+        // Handle p_flags / st_info 32 vs 64 twin IDs seamlessly
+        const twin = visible.find(f => f.id.startsWith(state.selectedFieldId) || state.selectedFieldId.startsWith(f.id) || f.idReal === state.selectedFieldId);
+        state.selectedFieldId = twin ? twin.id : (visible[0] ? visible[0].id : ``);
+      }
+    }
+
+    function formatEndianBytes(hexStr, byteCount) {
+      const clean = hexStr.replace(/^0x/i, ``).padStart(byteCount * 2, `0`).slice(-(byteCount * 2));
+      const bytes = [];
+      for (let i = 0; i < clean.length; i += 2) {
+        bytes.push(clean.slice(i, i + 2));
+      }
+      // Big-endian is natural MSB->LSB; Little-endian reverses byte order
+      return state.endian === `MSB` ? bytes : bytes.slice().reverse();
+    }
+
+    /* =========================================================================
+       5. RENDERERS
+       ========================================================================= */
+    function renderAll() {
+      renderBreadcrumbs();
+      renderLevelVisibility();
+      renderPrimitives();
+      renderTypesGrid();
+      renderFileViews();
+      renderStructTabs();
+      renderPacketAndInspector();
+    }
+
+    function renderLevelVisibility() {
+      for (let i = 1; i <= 3; i++) {
+        const sec = document.getElementById(`level-${i}`);
+        if (sec) sec.style.display = state.maxExpandedLevel >= i ? `grid` : `none`;
+      }
+      const btn = document.getElementById(`toggle-l0-btn`);
+      if (btn) btn.textContent = state.maxExpandedLevel >= 1 ? `Collapse Below` : `Expand ELF Types`;
+      const zOut = document.getElementById(`btn-zoom-out`);
+      if (zOut) zOut.disabled = state.maxExpandedLevel <= 0;
+    }
+
+    function renderBreadcrumbs() {
+      const el = document.getElementById(`breadcrumbs`);
+      if (!el) return;
+      const st = STRUCTURES[state.selectedStruct];
+      const fieldObj = st ? st.fields.find(f => f.id === state.selectedFieldId) : null;
+      const crumbs = [
+        { lvl: 0, text: `[0] ELF Binary` }
+      ];
+      if (state.maxExpandedLevel >= 1) {
+        crumbs.push({ lvl: 1, text: `[1] ${state.selectedType}` });
+      }
+      if (state.maxExpandedLevel >= 2) {
+        crumbs.push({ lvl: 2, text: `[2] File Layout` });
+      }
+      if (state.maxExpandedLevel >= 3 && st) {
+        crumbs.push({ lvl: 3, text: `[3] ${state.widthMode === `64` ? st.c64 : st.c32}` });
+      }
+      if (state.maxExpandedLevel >= 4 && fieldObj) {
+        let fLabel = fieldObj.displayName || fieldObj.name;
+        if (fieldObj.id === `e_ident` && state.subExpanded === `e_ident`) {
+          const b = E_IDENT_BYTES[state.selectedIdentByte];
+          fLabel = `e_ident[${b.idx}] (${b.name})`;
+        }
+        crumbs.push({ lvl: 4, text: `[4] ${fLabel}` });
+      }
+      el.innerHTML = crumbs.map((c, idx) => `
+        ${idx > 0 ? `<span class="crumb-sep">›</span>` : ``}
+        <button type="button" class="crumb-btn ${idx === crumbs.length - 1 ? `current` : ``}" onclick="focusLevel(${Math.min(c.lvl, 3)})">${escapeHtml(c.text)}</button>
+      `).join(``);
+    }
+
+    function renderPrimitives() {
+      const el = document.getElementById(`primitives-strip`);
+      if (!el) return;
+      el.innerHTML = ELF_PRIMITIVES.map(p => {
+        const sizeTxt = state.widthMode === `64` ? p.s64 : (state.widthMode === `diff` ? `32b: ${p.s32} | 64b: ${p.s64}` : p.s32);
+        return `
+          <div class="prim-cell" title="${escapeHtml(p.desc)}">
+            <code>${escapeHtml(p.name)}</code>
+            <span>${escapeHtml(sizeTxt)}</span>
+          </div>
+        `;
+      }).join(``);
+    }
+
+    function renderTypesGrid() {
+      const el = document.getElementById(`types-grid`);
+      if (!el) return;
+      el.innerHTML = ELF_FILE_TYPES.map(t => `
+        <button type="button" class="type-card ${state.selectedType === t.id ? `selected` : ``}" onclick="selectElfType('${t.id}')">
+          <div class="type-top">
+            <span class="type-code">${escapeHtml(t.code)}</span>
+            <span class="type-val">${escapeHtml(t.val)}</span>
+          </div>
+          <div class="type-name">${escapeHtml(t.name)}</div>
+          <p class="type-summary">${escapeHtml(t.summary)}</p>
+          <div class="type-flags">
+            ${t.tags.map(tag => `<span class="mini-chip">${escapeHtml(tag)}</span>`).join(``)}
+          </div>
+        </button>
+      `).join(``);
+    }
+
+    function renderFileViews() {
+      const grid = document.getElementById(`views-grid`);
+      const title = document.getElementById(`l2-title`);
+      const desc = document.getElementById(`l2-desc`);
+      if (!grid) return;
+
+      const tObj = ELF_FILE_TYPES.find(t => t.id === state.selectedType) || ELF_FILE_TYPES[0];
+      if (title) title.textContent = `${tObj.code} (${tObj.name}) — Linking View vs. Execution View`;
+      if (desc) desc.textContent = `Program Headers: ${tObj.phdr} · Section Headers: ${tObj.shdr} · st_value: ${tObj.stValue} · r_offset: ${tObj.rOffset}`;
+
+      const renderCol = (colTitle, badgeTxt, badgeClass, blocks, isEmphasized) => `
+        <div class="view-column ${isEmphasized ? `emphasized` : ``}">
+          <div class="view-col-head">
+            <h3>${escapeHtml(colTitle)}</h3>
+            <span class="status-chip ${badgeClass}">${escapeHtml(badgeTxt)}</span>
+          </div>
+          <div class="file-packet-stack">
+            ${blocks.map(b => {
+              const sz = state.widthMode === `64` ? b.size64 : (state.widthMode === `diff` ? `${b.size32} / ${b.size64}` : b.size32);
+              const isSelected = state.selectedStruct === b.struct;
+              return `
+                <button type="button" class="file-block-btn ${b.accent} ${isSelected ? `active` : ``}" onclick="selectStruct('${b.struct}')">
+                  <span class="fb-offset">${escapeHtml(b.off)}</span>
+                  <span class="fb-main">
+                    <strong>${escapeHtml(b.title)}</strong>
+                    <span>${escapeHtml(b.sub)}</span>
+                  </span>
+                  <span class="fb-size">${escapeHtml(sz)}</span>
+                </button>
+              `;
+            }).join(``)}
+          </div>
+        </div>
+      `;
+
+      const linkBadge = tObj.id === `ET_REL` ? `Primary View (Mandatory)` : `Optional / Link-Time`;
+      const execBadge = tObj.id === `ET_REL` ? `Absent in ET_REL` : `Primary View (Mandatory)`;
+
+      grid.innerHTML =
+        renderCol(`Linking View (Sections)`, linkBadge, tObj.id === `ET_REL` ? `` : `muted`, LINKING_VIEW_BLOCKS, tObj.emphasize === `linking`) +
+        renderCol(`Execution View (Segments)`, execBadge, tObj.id === `ET_REL` ? `amber` : ``, EXECUTION_VIEW_BLOCKS, tObj.emphasize === `execution`);
+    }
+
+    function renderStructTabs() {
+      const el = document.getElementById(`struct-tabs`);
+      if (!el) return;
+      el.innerHTML = Object.values(STRUCTURES).map(st => `
+        <button type="button" role="tab" aria-selected="${state.selectedStruct === st.id}" class="struct-tab ${state.selectedStruct === st.id ? `active` : ``}" onclick="selectStruct('${st.id}')">
+          ${escapeHtml(st.name)}
+        </button>
+      `).join(``);
+    }
+
+    function renderPacketAndInspector() {
+      renderPacketDiagram();
+      renderInspector();
+    }
+
+    function buildPacketGridHTML(st, w) {
+      const is64 = w === `64`;
+      const wordBytes = is64 ? 8 : 4;
+      const colClass = is64 ? `cols-8` : `cols-4`;
+      const fields = getVisibleFields(st, w);
+      const totalSize = is64 ? st.size64 : st.size32;
+
+      // Ruler header
+      let rulerHtml = `<div class="packet-ruler ${colClass}"><span class="row-offset">Offset</span>`;
+      for (let b = 0; b < wordBytes; b++) {
+        rulerHtml += `<span class="ruler-byte">+${b} (B${b})</span>`;
+      }
+      rulerHtml += `</div>`;
+
+      // Pack fields into visual byte rows (wordBytes wide)
+      let rowsHtml = ``;
+      let cursor = 0;
+      while (cursor < fields.length) {
+        // Check if current field spans multiple rows (e.g. e_ident[16] or 8-byte fields in 4-byte mode)
+        const f = fields[cursor];
+        const fOff = is64 ? f.off64 : f.off32;
+        const fLen = is64 ? f.len64 : f.len32;
+        const fType = is64 ? f.type64 : f.type32;
+
+        if (fLen >= wordBytes) {
+          const rowCount = Math.ceil(fLen / wordBytes);
+          const spanLabel = rowCount > 1 ? ` (${rowCount} rows × ${wordBytes}B)` : ``;
+          rowsHtml += `
+            <div class="packet-row ${colClass}">
+              <span class="row-offset">0x${fOff.toString(16).padStart(2, `0`)}</span>
+              <button type="button" class="pkt-field ${state.selectedFieldId === f.id ? `selected` : ``} ${f.hasSub ? `has-sub` : ``} ${f.color ? `color-${f.color}` : ``}" style="grid-column: span ${wordBytes};" onclick="selectField('${f.id}')">
+                <span class="pkt-field-name">
+                  <span>${escapeHtml(f.displayName || f.name)}</span>
+                  ${f.hasSub ? `<span class="expand-pill">+ Expand Sub-Bytes</span>` : ``}
+                </span>
+                <span class="pkt-field-sub">
+                  <span>${escapeHtml(fType)} · ${fLen} bytes${spanLabel}</span>
+                  <span>0x${fOff.toString(16).padStart(2, `0`)}..0x${(fOff + fLen - 1).toString(16).padStart(2, `0`)}</span>
+                </span>
+              </button>
+            </div>
+          `;
+          cursor++;
+        } else {
+          // Accumulate fields up to wordBytes
+          let rowBytes = 0;
+          let rowStartOff = fOff;
+          let cellsHtml = ``;
+          while (cursor < fields.length) {
+            const nf = fields[cursor];
+            const nfLen = is64 ? nf.len64 : nf.len32;
+            const nfOff = is64 ? nf.off64 : nf.off32;
+            const nfType = is64 ? nf.type64 : nf.type32;
+            if (rowBytes + nfLen > wordBytes) break;
+            cellsHtml += `
+              <button type="button" class="pkt-field ${state.selectedFieldId === nf.id ? `selected` : ``} ${nf.hasSub ? `has-sub` : ``} ${nf.color ? `color-${nf.color}` : ``}" style="grid-column: span ${nfLen};" onclick="selectField('${nf.id}')">
+                <span class="pkt-field-name">
+                  <span>${escapeHtml(nf.displayName || nf.name)}</span>
+                  ${nf.hasSub ? `<span class="expand-pill">+Sub</span>` : ``}
+                </span>
+                <span class="pkt-field-sub">
+                  <span>${escapeHtml(nfType)} (${nfLen}B)</span>
+                  <span>+0x${nfOff.toString(16).padStart(2, `0`)}</span>
+                </span>
+              </button>
+            `;
+            rowBytes += nfLen;
+            cursor++;
+          }
+          rowsHtml += `
+            <div class="packet-row ${colClass}">
+              <span class="row-offset">0x${rowStartOff.toString(16).padStart(2, `0`)}</span>
+              ${cellsHtml}
+            </div>
+          `;
+        }
+      }
+
+      return `
+        <div class="packet-meta-bar">
+          <code>${escapeHtml(is64 ? st.c64 : st.c32)}</code>
+          <span class="status-chip">${totalSize} bytes (${is64 ? `64-bit / 8B word` : `32-bit / 4B word`})</span>
+        </div>
+        <div class="packet-grid-wrap">
+          ${rulerHtml}
+          ${rowsHtml}
+        </div>
+      `;
+    }
+
+    function renderSubPacketExpansion(st) {
+      if (!state.subExpanded) return ``;
+
+      if (state.subExpanded === `e_ident`) {
+        return `
+          <div class="subpacket-box">
+            <div class="subpacket-head">
+              <strong>Expanded Packet: e_ident[0..15] (16 Individual Identification Bytes)</strong>
+              <span class="mini-chip">Click any byte to inspect possible values</span>
+            </div>
+            <div class="sub-grid-16">
+              ${E_IDENT_BYTES.map(b => {
+                let liveVal = b.val;
+                if (b.idx === 4) liveVal = state.widthMode === `64` ? `2 (64b)` : `1 (32b)`;
+                if (b.idx === 5) liveVal = state.endian === `MSB` ? `2 (MSB)` : `1 (LSB)`;
+                return `
+                  <button type="button" class="sub-byte-btn ${state.selectedIdentByte === b.idx ? `selected` : ``}" onclick="selectIdentByte(${b.idx})">
+                    <span class="sb-idx">[${b.idx}]</span>
+                    <span class="sb-name">${escapeHtml(b.name)}</span>
+                    <span class="sb-val">${escapeHtml(liveVal)}</span>
+                  </button>
+                `;
+              }).join(``)}
+            </div>
+          </div>
+        `;
+      }
+
+      if (state.subExpanded === `st_info`) {
+        const packed = ((state.stBind & 0xf) << 4) | (state.stType & 0xf);
+        const hex = `0x${packed.toString(16).padStart(2, `0`)}`;
+        const bin = packed.toString(2).padStart(8, `0`);
+        return `
+          <div class="subpacket-box">
+            <div class="subpacket-head">
+              <strong>Expanded Bitfield: st_info (8 bits = 4-bit Bind + 4-bit Type)</strong>
+              <span class="status-chip">Live Value: ${hex} (${bin.slice(0,4)} ${bin.slice(4)})</span>
+            </div>
+            <div class="bitfield-cells">
+              <div class="control-group">
+                <label class="control-label" for="sel-st-bind">Bits [7..4] — ELF_ST_BIND</label>
+                <select id="sel-st-bind" class="search-input" onchange="updateStInfo('bind', this.value)">
+                  ${ST_BIND_LIST.map(b => `<option value="${b.v}" ${state.stBind === b.v ? `selected` : ``}>${b.v}: ${b.n} — ${b.d}</option>`).join(``)}
+                </select>
+              </div>
+              <div class="control-group">
+                <label class="control-label" for="sel-st-type">Bits [3..0] — ELF_ST_TYPE</label>
+                <select id="sel-st-type" class="search-input" onchange="updateStInfo('type', this.value)">
+                  ${ST_TYPE_LIST.map(t => `<option value="${t.v}" ${state.stType === t.v ? `selected` : ``}>${t.v}: ${t.n} — ${t.d}</option>`).join(``)}
+                </select>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      if (state.subExpanded === `r_info`) {
+        const is64 = state.widthMode === `64`;
+        const hexVal = is64
+          ? `0x${(state.relSym >>> 0).toString(16).padStart(8, `0`)}${(state.relType >>> 0).toString(16).padStart(8, `0`)}`
+          : `0x${(((state.relSym & 0xffffff) << 8) | (state.relType & 0xff)).toString(16).padStart(8, `0`)}`;
+        return `
+          <div class="subpacket-box">
+            <div class="subpacket-head">
+              <strong>Expanded Bitfield: r_info (${is64 ? `32-bit Sym + 32-bit Type` : `24-bit Sym + 8-bit Type`})</strong>
+              <span class="status-chip">Encoded: ${hexVal}</span>
+            </div>
+            <div class="bitfield-cells">
+              <div class="control-group">
+                <label class="control-label" for="inp-r-sym">ELF_R_SYM (${is64 ? `Bits 63..32` : `Bits 31..8`})</label>
+                <input id="inp-r-sym" type="number" min="0" class="search-input" value="${state.relSym}" oninput="updateRInfo('sym', this.value)">
+              </div>
+              <div class="control-group">
+                <label class="control-label" for="inp-r-type">ELF_R_TYPE (${is64 ? `Bits 31..0` : `Bits 7..0`})</label>
+                <input id="inp-r-type" type="number" min="0" class="search-input" value="${state.relType}" oninput="updateRInfo('type', this.value)">
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      if (state.subExpanded === `elf_hash`) {
+        return `
+          <div class="subpacket-box">
+            <div class="subpacket-head">
+              <strong>Interactive ELF Symbol Hash Calculator (elf_hash)</strong>
+              <span class="mini-chip">Section 4.7.4 Algorithm</span>
+            </div>
+            <div class="bitfield-cells">
+              <div class="control-group">
+                <label class="control-label" for="inp-hash-name">Symbol Name</label>
+                <input id="inp-hash-name" type="text" class="search-input" value="${escapeHtml(state.hashInput)}" oninput="updateHashName(this.value)">
+              </div>
+              <div class="control-group">
+                <label class="control-label" for="inp-hash-nbucket">nbucket Count</label>
+                <input id="inp-hash-nbucket" type="number" min="1" class="search-input" value="${state.hashBuckets}" oninput="updateHashBuckets(this.value)">
+              </div>
+            </div>
+            <div class="decoder-result" id="hash-calc-out"></div>
+          </div>
+        `;
+      }
+
+      return ``;
+    }
+
+    function renderHashOutput() {
+      const out = document.getElementById(`hash-calc-out`);
+      if (!out) return;
+      const h = elfHash(state.hashInput || ``);
+      const bucketIdx = h % Math.max(1, state.hashBuckets);
+      out.innerHTML = `
+        <span>elf_hash("${escapeHtml(state.hashInput)}") = <strong style="color:var(--primary)">0x${h.toString(16).padStart(8, `0`)}</strong></span>
+        <span>bucket[ <strong style="color:var(--tertiary)">${bucketIdx}</strong> ]</span>
+      `;
+    }
+
+    function renderPacketDiagram() {
+      const container = document.getElementById(`packet-container`);
+      if (!container) return;
+      const st = STRUCTURES[state.selectedStruct];
+      if (!st) return;
+
+      let gridContent = ``;
+      if (state.widthMode === `diff`) {
+        gridContent = `
+          <div class="compare-grid">
+            <div style="display:grid; gap:var(--space-sm); align-content:start;">${buildPacketGridHTML(st, `32`)}</div>
+            <div style="display:grid; gap:var(--space-sm); align-content:start;">${buildPacketGridHTML(st, `64`)}</div>
+          </div>
+        `;
+      } else {
+        gridContent = buildPacketGridHTML(st, state.widthMode);
+      }
+
+      container.innerHTML = `
+        <div class="panel-title-group">
+          <span class="step-kicker">Packet Byte Diagram — Click Any Field to Expand Values</span>
+          <h3 class="panel-title" style="margin:0;">${escapeHtml(st.name)}</h3>
+          <p class="panel-desc">${escapeHtml(st.summary)}</p>
+        </div>
+        ${gridContent}
+        ${renderSubPacketExpansion(st)}
+      `;
+      if (state.subExpanded === `elf_hash`) {
+        renderHashOutput();
+      }
+    }
+
+    function renderInspector() {
+      const container = document.getElementById(`inspector-container`);
+      if (!container) return;
+      const st = STRUCTURES[state.selectedStruct];
+      if (!st) return;
+
+      const is64 = state.widthMode === `64`;
+      const visibleFields = getVisibleFields(st);
+      const fld = visibleFields.find(f => f.id === state.selectedFieldId) || visibleFields[0];
+      if (!fld) return;
+
+      // Check if we are zoomed into an e_ident byte!
+      let activeTitle = fld.displayName || fld.name;
+      let activeType = is64 ? fld.type64 : fld.type32;
+      let activeOffset = state.widthMode === `diff`
+        ? `32b: 0x${fld.off32.toString(16).padStart(2, `0`)} | 64b: 0x${fld.off64.toString(16).padStart(2, `0`)}`
+        : `0x${(is64 ? fld.off64 : fld.off32).toString(16).padStart(2, `0`)} (${is64 ? fld.off64 : fld.off32})`;
+      let activeLenNum = is64 ? fld.len64 : fld.len32;
+      let activeSize = state.widthMode === `diff`
+        ? `32b: ${fld.len32} B | 64b: ${fld.len64} B`
+        : `${activeLenNum} byte${activeLenNum === 1 ? `` : `s`} (${activeLenNum * 8} bits)`;
+      let activeDesc = fld.desc;
+      let activeValues = fld.values || [];
+
+      if (fld.id === `e_ident` && state.subExpanded === `e_ident`) {
+        const ib = E_IDENT_BYTES[state.selectedIdentByte];
+        if (ib) {
+          activeTitle = `e_ident[${ib.idx}] · ${ib.name}`;
+          activeType = `unsigned char`;
+          activeOffset = `0x${ib.idx.toString(16).padStart(2, `0`)} (byte ${ib.idx})`;
+          activeSize = `1 byte (8 bits)`;
+          activeLenNum = 1;
+          activeDesc = ib.desc;
+          activeValues = ib.values;
+        }
+      }
+
+      // Endianness live preview bytes
+      const byteCountForPreview = Math.min(8, Math.max(1, activeLenNum));
+      const previewBytes = formatEndianBytes(fld.sampleVal || `0x01020304`, byteCountForPreview);
+
+      // Interactive Bitmask Decoder if p_flags or sh_flags
+      let decoderHtml = ``;
+      const decKey = fld.idReal || fld.id;
+      if (DECODERS[decKey]) {
+        const dec = DECODERS[decKey];
+        const mask = state.decoderMasks[decKey] || 0;
+        const activeNames = dec.bits.filter(b => (mask & b.val) !== 0).map(b => b.name);
+        decoderHtml = `
+          <div class="decoder-box">
+            <span class="control-label">${escapeHtml(dec.title)}</span>
+            <div class="bit-toggles">
+              ${dec.bits.map(b => `
+                <button type="button" class="bit-toggle-btn ${(mask & b.val) !== 0 ? `on` : ``}" onclick="toggleBitFlag('${decKey}', ${b.val})">
+                  ${escapeHtml(b.name)} (0x${b.val.toString(16)})
+                </button>
+              `).join(``)}
+            </div>
+            <div class="decoder-result">
+              <span>Combined Hex: <strong style="color:var(--primary)">0x${(mask >>> 0).toString(16).padStart(8, `0`)}</strong></span>
+              <span>${escapeHtml(activeNames.length ? activeNames.join(` | `) : `None`)}</span>
+            </div>
+          </div>
+        `;
+      }
+
+      container.innerHTML = `
+        <div class="inspector-top">
+          <span class="step-kicker">Zoom Level 4 — Field Details &amp; Possible Values</span>
+          <div class="inspector-name-row">
+            <span class="inspector-name">${escapeHtml(activeTitle)}</span>
+            <span class="status-chip">${escapeHtml(activeType)}</span>
+          </div>
+          <p class="panel-desc">${escapeHtml(activeDesc)}</p>
+        </div>
+
+        <div class="inspector-metrics">
+          <div class="metric-mini">
+            <span class="m-lbl">Byte Offset</span>
+            <span class="m-val">${escapeHtml(activeOffset)}</span>
+          </div>
+          <div class="metric-mini">
+            <span class="m-lbl">Field Width</span>
+            <span class="m-val">${escapeHtml(activeSize)}</span>
+          </div>
+          <div class="metric-mini">
+            <span class="m-lbl">Struct Parent</span>
+            <span class="m-val">${escapeHtml(is64 ? st.c64 : st.c32)}</span>
+          </div>
+        </div>
+
+        <div class="endian-box">
+          <span class="control-label">Byte Layout in File (${state.endian === `LSB` ? `ELFDATA2LSB · Little-Endian` : `ELFDATA2MSB · Big-Endian`})</span>
+          <div class="endian-bytes">
+            ${previewBytes.map((b, i) => `<span class="byte-chip"><small>+${i}</small>0x${b}</span>`).join(``)}
+          </div>
+        </div>
+
+        ${decoderHtml}
+
+        <div class="values-wrap">
+          <div class="values-filter">
+            <span class="control-label">All Possible Values (${activeValues.length})</span>
+            ${activeValues.length > 4 ? `<input type="text" placeholder="Filter values…" value="${escapeHtml(state.valueFilter)}" oninput="filterValues(this.value)" aria-label="Filter possible values">` : ``}
+          </div>
+          <div class="table-scroll">
+            <table class="val-table">
+              <thead>
+                <tr>
+                  <th>Constant / Case</th>
+                  <th>Value</th>
+                  <th>Meaning</th>
+                </tr>
+              </thead>
+              <tbody id="values-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      `;
+
+      renderValuesTableOnly();
+    }
+
+    function renderValuesTableOnly() {
+      const tbody = document.getElementById(`values-tbody`);
+      if (!tbody) return;
+      const st = STRUCTURES[state.selectedStruct];
+      if (!st) return;
+      const visibleFields = getVisibleFields(st);
+      const fld = visibleFields.find(f => f.id === state.selectedFieldId) || visibleFields[0];
+      if (!fld) return;
+
+      let activeValues = fld.values || [];
+      if (fld.id === `e_ident` && state.subExpanded === `e_ident`) {
+        const ib = E_IDENT_BYTES[state.selectedIdentByte];
+        if (ib) activeValues = ib.values;
+      }
+
+      const q = (state.valueFilter || ``).trim().toLowerCase();
+      const filtered = q
+        ? activeValues.filter(v => v.c.toLowerCase().includes(q) || v.v.toLowerCase().includes(q) || v.d.toLowerCase().includes(q) || (v.arch && v.arch.toLowerCase().includes(q)))
+        : activeValues;
+
+      if (!filtered.length) {
+        tbody.innerHTML = `<tr><td colspan="3" style="color:var(--on-surface-variant);">No possible values match "${escapeHtml(state.valueFilter)}".</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(v => `
+        <tr>
+          <td class="val-const">${escapeHtml(v.c)}${v.arch ? `<span class="arch-tag">${escapeHtml(v.arch)}</span>` : ``}</td>
+          <td class="val-num">${escapeHtml(v.v)}</td>
+          <td class="val-desc">${escapeHtml(v.d)}</td>
+        </tr>
+      `).join(``);
+    }
+
+    /* =========================================================================
+       6. INITIALIZE
+       ========================================================================= */
+    renderAll();
+  </script>
+</body>
+</html>
