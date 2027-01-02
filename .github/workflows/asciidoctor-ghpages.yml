@@ -32,6 +32,8 @@ jobs:
           mkdir -p generated-html
           asciidoctor ace/doc/binary-firmware-container-reference.adoc \
             -o generated-html/binary-firmware-container-reference.html
+          cp generated-html/binary-firmware-container-reference.html \
+            generated-html/index.html
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
