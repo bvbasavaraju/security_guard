@@ -1,5 +1,5 @@
 = Binary & Firmware Container Internals Reference
-:toc:
+:toc: left
 :toclevels: 2
 
 This reference describes byte-level structures relevant to a Rust CBOM scanner. Offsets are byte offsets, zero-based, and relative to the beginning of the named structure or containing file as stated. Unless a format explicitly says otherwise, a parser must take byte order from the format header; it must not infer byte order from the host.
