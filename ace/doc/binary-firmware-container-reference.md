@@ -1,5 +1,9 @@
 # Binary & Firmware Container Internals Reference
 
+This reference describes byte-level structures relevant to a Rust CBOM scanner. Offsets are byte offsets, zero-based, and relative to the beginning of the named structure or containing file as stated. Unless a format explicitly says otherwise, a parser must take byte order from the format header; it must not infer byte order from the host.
+
+The structures below are discovery and provenance surfaces, not proof that a binary is safe, executable, complete, or trustworthy. Names such as `.rdata`, `.rodata`, and `__const` are conventions, not mandatory semantic guarantees.
+
 **Scope:** Rust CBOM scanner design document. Layouts, offsets, invariants and edge cases only.
 
 **Conventions.** Offsets are zero-based. Numbers prefixed `0x` are hexadecimal. `u16`, `u32`, `u64` are unsigned integers in the container's declared byte order. "32 / 64" gives the value for each word size. *N* is the length of the enclosing container (not necessarily the file).
@@ -7,6 +11,8 @@
 ---
 
 ## 0. Global invariants
+
+All additions and multiplications used to form ranges must be checked for overflow before access. A range is valid only when its start is within the containing byte span and its full length fits that span. A string is valid only when its terminator is found within the format-defined bound. Parsers should preserve original file offsets and raw values even when a higher-level interpretation is unavailable.
 
 **Diagram: detection and parsing pipeline**
 
@@ -71,6 +77,10 @@ flowchart TB
 
 ### 1.1 Identification (`e_ident`, 16 bytes)
 
+The ELF identification array `e_ident` begins at file offset 0 and is 16 bytes:
+
+Reject unsupported class or data encodings as unsupported, not as evidence that a candidate is raw data. A recognized magic with a truncated identification or invalid class/data value is a corrupt or unsupported ELF candidate, depending on the failure.
+
 | Offset | Field | Values |
 |---|---|---|
 | 0x00 (0) | Magic | `7F 45 4C 46` |
@@ -84,6 +94,8 @@ flowchart TB
 `EI_CLASS` selects the layout and `EI_DATA` the byte order of every later multibyte field. Class is independent of machine type (for example, x32 is ELFCLASS32 with `EM_X86_64`).
 
 ### 1.2 File header
+
+`e_ehsize` must cover the selected class's fixed header. The table gives offsets from the start of the ELF header; all multibyte values use the `EI_DATA` byte order.
 
 **Packet diagram: file header**
 
@@ -148,6 +160,8 @@ Size: 52 / 64 bytes.
 
 ### 1.3 Program headers (execution view)
 
+Program headers describe segments used to construct a process image. Section headers describe linkable and named file sections. Program headers are the preferred runtime view; section headers may be absent from a stripped or deliberately reduced image. Neither table may be assumed to precede the other. Validate the complete table using `offset + count × entry_size` with checked arithmetic, and ensure the entry size is at least the fixed class-specific size before decoding.
+
 **Packet diagram: program header**
 
 *Each row is 8 bytes per side; the number at the left of each side is the decimal offset of the row.*
@@ -196,6 +210,8 @@ Relevant types: `PT_LOAD`=1, `PT_DYNAMIC`=2, `PT_INTERP`=3, `PT_NOTE`=4.
 - In firmware, `p_paddr` (load address, e.g. flash) may differ from `p_vaddr` (run address, e.g. RAM).
 
 ### 1.4 Section headers (linking view)
+
+`SHT_NOBITS` (notably `.bss`) has a memory size but occupies no corresponding file bytes; its `sh_offset` must not be used as a readable data range. Section names are offsets into the section-header string table and require bounded NUL-terminated lookup.
 
 **Packet diagram: section header**
 
@@ -251,6 +267,10 @@ Types: `PROGBITS`=1, `SYMTAB`=2, `STRTAB`=3, `DYNAMIC`=6, `NOBITS`=8, `DYNSYM`=1
 
 ### 1.5 Regions of interest
 
+`.dynsym` is the dynamic symbol table, normally paired through `sh_link` with `.dynstr`; it may remain in a stripped executable because dynamic linking needs it. `.symtab` is the fuller static/link-time symbol table, normally paired with `.strtab`; stripping commonly removes it and its string table. Symbol names are string-table offsets, not inline strings. Decode an entry only when its section's `sh_entsize`, `sh_size`, and linked string table are consistent with the class and ABI. ELF32 symbol entries are 16 bytes and ELF64 entries are 24 bytes under the standard ABI.
+
+`.rodata` commonly contains read-only constants. `.data.rel.ro` commonly contains data that needs relocations before being made read-only; its name does not itself establish permissions. The section-to-segment mapping and program-header flags determine runtime mapping and permissions. Searchers must not assume strings or dependencies are confined to these sections.
+
 | Region | Content | Notes |
 |---|---|---|
 | `.dynsym` + `.dynstr` | Runtime imports and exports | Survives normal stripping; `.dynsym.sh_link` names the string table. |
@@ -294,6 +314,8 @@ Special indices: `SHN_UNDEF`=0, `SHN_ABS`=0xFFF1, `SHN_COMMON`=0xFFF2, `SHN_XIND
 
 ### 1.6 Dynamic section
 
+`DT_NEEDED` is a dynamic tag whose `d_un.d_val` is an offset into the dynamic string table identified by `DT_STRTAB`, bounded by `DT_STRSZ` when available. Dynamic entries are 8 bytes in ELF32 and 16 bytes in ELF64; each contains a tag (`d_tag`) and a value/pointer union (`d_un`). A dynamic array is bounded by its containing `PT_DYNAMIC`/`SHT_DYNAMIC` extent and ends at `DT_NULL`; unterminated arrays are malformed. Resolve `DT_STRTAB` virtual addresses to file bytes through a file-backed load segment; do not treat a virtual address as a file offset. Multiple `DT_NEEDED` entries are valid.
+
 Entries are (`d_tag`, `d_val`) pairs of 8 / 16 bytes, ending at `DT_NULL`.
 
 | Tag | Value | Meaning |
@@ -307,6 +329,8 @@ Entries are (`d_tag`, `d_val`) pairs of 8 / 16 bytes, ending at `DT_NULL`.
 `DT_STRTAB` is translated through `PT_LOAD`. `DT_NEEDED` is evidence of linkage intent, not of algorithm use, and misses `dlopen` loading and static linking.
 
 ### 1.7 File types and stripping
+
+`e_type` values of primary interest are `ET_REL` (`1`, relocatable object), `ET_EXEC` (`2`, executable), and `ET_DYN` (`3`, shared object or commonly a position-independent executable). `ET_DYN` alone does not distinguish a shared library from a PIE. `ET_REL` generally has no loadable program image; its section data and relocation records are the useful analysis surfaces.
 
 | `e_type` | Value | Characteristics |
 |---|---|---|
@@ -354,6 +378,8 @@ All image fields are little-endian.
 
 ### 2.1 Signature chain
 
+The conventional PE image begins with `MZ` (`4D 5A`) at file offset 0. The DOS header is 64 bytes; its `e_lfanew` field is a 32-bit little-endian file offset at byte offset `0x3c`. At that offset, require the four bytes `PE 00 00` (`50 45 00 00`). `e_lfanew` is untrusted: validate it and the following complete headers against the file length before reading them.
+
 | Location | Content |
 |---|---|
 | 0x00 (0) | `4D 5A` (`MZ`); DOS header is 64 bytes |
@@ -365,6 +391,8 @@ All image fields are little-endian.
 `MZ` without a valid `PE\0\0` may be a plain DOS program or another format (NE, LE). It is not automatically a corrupt PE.
 
 ### 2.2 COFF file header
+
+All values are little-endian. `SizeOfOptionalHeader` determines where section headers begin; do not assume a fixed optional-header size. A COFF object file can have COFF structures without the DOS/PE image wrapper. Treat such objects as COFF candidates, not as PE images.
 
 **Packet diagram: PE signature and COFF header (24 bytes, from e_lfanew)**
 
@@ -400,6 +428,10 @@ packet-beta
 
 ### 2.3 Optional header
 
+The optional-header magic at its first two bytes is `0x10b` for PE32 and `0x20b` for PE32+. These imply different field widths and different offsets for several fields. Common Windows linker output uses 224-byte PE32 or 240-byte PE32+ optional headers, but the COFF-declared size is authoritative. The data-directory array begins at optional-header offset 96 in PE32 and 112 in PE32+. `NumberOfRvaAndSizes` is at offset 92 (PE32) or 108 (PE32+). Each directory entry is 8 bytes: a 4-byte address and a 4-byte size.
+
+Most data-directory addresses are RVAs, not file offsets. The certificate security directory (index 4) is the exception: its address field is a file offset. For an RVA in headers, validate it against `SizeOfHeaders`. For an RVA in a section, use the section's `VirtualAddress` and `PointerToRawData` only when the target bytes are file-backed by `SizeOfRawData`; the virtual extent may exceed raw data. An RVA in zero-fill or a gap has no corresponding file bytes. Do not select a section solely by a permissive virtual-size range and then read past its raw extent.
+
 Magic at offset 0: `0x010B` = PE32, `0x020B` = PE32+. The magic, not `Machine`, selects the layout.
 
 | Field | PE32 | PE32+ |
@@ -417,6 +449,8 @@ Directory indices: 0 Export, 1 Import, 2 Resource, 4 Certificate, 5 Base relocat
 **Directory 4 holds a file offset. The others hold RVAs.**
 
 ### 2.4 Section headers
+
+Section names are fixed-width, not guaranteed NUL-terminated. Validate the entire `NumberOfSections × 40` table. A zero raw size means no section payload bytes; raw padding can make `SizeOfRawData` exceed `VirtualSize`. `.rdata` is a common read-only-data convention and a useful scan candidate, not a required location for imports, strings, or constants.
 
 **Packet diagram: PE section header (40 bytes)**
 
@@ -465,6 +499,8 @@ Table begins at `e_lfanew + 24 + SizeOfOptionalHeader`; entries are 40 bytes.
 
 ### 2.5 Imports
 
+The import directory is index 1. Each import descriptor is 20 bytes: `OriginalFirstThunk` at 0, timestamp at 4, forwarder chain at 8, DLL-name RVA at 12, and `FirstThunk` at 16. The descriptor list ends with an all-zero descriptor within the declared directory extent. Thunk width is 4 bytes for PE32 and 8 bytes for PE32+. A thunk can identify an import by ordinal (high bit set, ordinal in the low 16 bits) or by an RVA to an import-by-name record (2-byte hint followed by a bounded NUL-terminated name). The original lookup table may be absent; the IAT is not automatically equivalent to a pristine name table, especially in a loaded image.
+
 Descriptor array, 20 bytes each, terminated by an all-zero entry.
 
 | Offset | Field |
@@ -478,6 +514,8 @@ Descriptor array, 20 bytes each, terminated by an all-zero entry.
 Thunks are 4 / 8 bytes, zero-terminated. The top bit (31 / 63) marks import by ordinal (low 16 bits). Otherwise the value is the RVA of a u16 hint followed by an ASCII name. If `OriginalFirstThunk = 0`, `FirstThunk` is the fallback, but in a bound image it may contain addresses instead of name RVAs.
 
 ### 2.6 Exports
+
+The export directory is data-directory index 0. Its `IMAGE_EXPORT_DIRECTORY` is 40 bytes; its address fields are RVAs. It references an export-address table (4-byte RVAs), name-pointer table (4-byte RVAs), and ordinal table (2-byte indices). Validate each array count and extent independently. An exported address that falls within the export directory range may name a forwarder string instead of code/data.
 
 The export directory is 40 bytes.
 
@@ -494,6 +532,10 @@ The export directory is 40 bytes.
 Name-ordinal values are **unbiased** indices into the function array; the public ordinal is index + `Base`. A function RVA inside the export directory's own range is a forwarder string, not code.
 
 ### 2.7 Bound and delayed imports
+
+Bound imports use data-directory index 11 and timestamp/forwarder metadata; they can record binding without replacing the need to parse ordinary import metadata when present. Each bound-import descriptor is 8 bytes: timestamp (4), module-name offset (2), and forwarder-reference count (2). Each forwarder-reference record is also 8 bytes: timestamp (4), module-name offset (2), and reserved (2). Name offsets are relative to the beginning of the bound-import directory. The descriptor list ends with an all-zero descriptor; validate the declared number of following forwarder records and all name offsets within the directory range.
+
+Attribute bit 0 indicates whether descriptor address fields are RVAs; when it is clear, those fields are VAs and require the image base for conversion. Both directory forms need bounded descriptor/array/string parsing and must not be treated as ordinary import descriptors.
 
 **Bound import descriptor (8 bytes):** `TimeDateStamp` (0, u32), `OffsetModuleName` (4, u16), `NumberOfModuleForwarderRefs` (6, u16). Each forwarder reference is also 8 bytes, with the last u16 reserved. Name offsets are relative to the start of the bound-import directory. The data often sits in the header area. An import descriptor `TimeDateStamp` of `0xFFFFFFFF` indicates new-style binding.
 
@@ -513,6 +555,8 @@ Name-ordinal values are **unbiased** indices into the function array; the public
 `Attributes` bit 0 set means fields are RVAs. Clear (legacy toolchains) means virtual addresses that require subtracting `ImageBase`.
 
 ### 2.8 Overlay and certificates
+
+An overlay is file data not covered by the image's declared header or section raw-data ranges; it commonly begins after the greatest valid raw-data end. It is not represented by a dedicated PE header field. Calculate candidate overlay ranges from validated extents, preserving gaps separately rather than assuming all bytes after the last section form one contiguous overlay. The certificate table may lie in such non-section data but is independently described by the security directory and must not be mistaken for an RVA.
 
 Overlay start is the maximum of `SizeOfHeaders` and every `PointerToRawData + SizeOfRawData` for sections with raw data. Bytes from there to *N* are overlay. It can contain installers, archives, firmware payloads, COFF symbols or signatures, and must be scanned and recursively probed.
 
@@ -549,6 +593,8 @@ flowchart TB
 
 ### 3.1 Thin magics
 
+Recognize the byte sequence in the file, then choose width and byte order. The familiar hexadecimal constants are conventionally shown as host-order integers; the literal bytes are:
+
 | On-disk bytes | Meaning |
 |---|---|
 | `FE ED FA CE` | 32-bit, big-endian (`MH_MAGIC`) |
@@ -559,6 +605,8 @@ flowchart TB
 "Swapped" is relative to the reader. Decide from the on-disk bytes, not host order.
 
 ### 3.2 Mach header
+
+The 32-bit `mach_header` is 28 bytes; `mach_header_64` is 32 bytes. Both begin with magic at 0, `cputype` at 4, `cpusubtype` at 8, `filetype` at 12, `ncmds` at 16, and `sizeofcmds` at 20. The 32-bit header has `flags` at 24. The 64-bit header has `flags` at 24 and `reserved` at 28. Header fields and load-command fields use the byte order indicated by the magic.
 
 **Packet diagram: Mach-O 64-bit header (32 bytes)**
 
@@ -589,6 +637,10 @@ packet-beta
 CPU types: x86 `7`, x86-64 `0x01000007`, ARM `12`, ARM64 `0x0100000C`, ARM64_32 `0x0200000C`.
 
 ### 3.3 Fat headers (always big-endian)
+
+The spelling `CAFEBAFZX` is not a standard Mach-O magic. The standard 64-bit-fat spelling is `CAFEBABF`; do not silently recognize the former as the latter. `CAFEBABE` is also the Java class-file magic, so a four-byte signature alone is ambiguous: validate the fat header count, architecture array extent, alignment, slice ranges, and that slices parse as compatible Mach-O images before classifying it as a valid universal binary.
+
+A fat header is 8 bytes: magic (4) and architecture count (4). A 32-bit `fat_arch` entry is 20 bytes: `cputype` (4), `cpusubtype` (4), `offset` (4), `size` (4), and `align` (4). A 64-bit `fat_arch_64` entry is 32 bytes: `cputype` (4), `cpusubtype` (4), `offset` (8), `size` (8), `align` (4), and `reserved` (4). The offset and size are relative to the beginning of the fat file. Alignment is a power-of-two exponent; validate the slice offset against the declared alignment and containing file. Slice ranges must fit the file and should not overlap unless a documented producer convention explains the layout. Parse each slice as an independent thin Mach-O and retain its architecture identity and wrapper-relative offset.
 
 **Packet diagram: Fat header and first fat_arch (28 bytes)**
 
@@ -632,6 +684,8 @@ If validation fails, evaluate the Java class hypothesis before declaring corrupt
 
 ### 3.4 Load commands
 
+Load commands immediately follow the thin header. There are exactly `ncmds` commands occupying `sizeofcmds` bytes. Each begins with an 8-byte header (`cmd` 4 bytes, `cmdsize` 4 bytes); `cmdsize` includes that header, must be at least 8, and must fit the remaining command region. The command sequence must fit the declared aggregate extent. Command-specific offsets and embedded strings are relative to the command or file as specified by that command.
+
 Commands begin immediately after the header. Each starts with `cmd` (u32) and `cmdsize` (u32).
 
 Invariants: `cmdsize ≥ 8`; aligned to 4 (32-bit) or 8 (64-bit); each command stays within `sizeofcmds`; exactly `ncmds` are walked. Unknown commands are skipped by `cmdsize`.
@@ -669,6 +723,10 @@ Section type is the low byte of `flags`. Zero-fill types (1, 0xC, 0x12) have no 
 
 ### 3.5 Regions and edge cases
 
+`__TEXT,__const` is a common location for read-only constants. Identify it by both segment name and section name, not by a name substring alone. Its `offset` and `size` describe the file-backed section bytes; validate them against the thin slice and containing segment. Sections such as zerofill have no file payload even when their VM size is nonzero. Load-command strings, symbol strings, and section names all have different bounds and must not be conflated.
+
+For fat files, convert an inner file offset to the outer file by adding the validated slice base exactly once. Keep both slice-relative and outer-file offsets in provenance. Do not scan only the first architecture slice.
+
 - `__TEXT,__const` holds constant tables; also inspect `__TEXT,__cstring`, `__DATA_CONST,__const` and `__DATA,__const`. Names are fixed 16-byte fields.
 - File offsets inside a thin slice are relative to the **slice start**, not the fat file.
 - `MH_OBJECT` usually has one unnamed segment; use each section's own `segname`.
@@ -698,6 +756,10 @@ flowchart TB
 ```
 
 ### 4.1 Global and member headers
+
+The global archive signature is 8 bytes: `!<arch>\n` (`21 3C 61 72 63 68 3E 0A`). Each member begins with a 60-byte ASCII header:
+
+The trailer must be the bytes `60 0A`. Numeric header fields are space-padded decimal text (mode is conventionally octal text); parse only after validating allowed padding and digits. The declared size is the number of member data bytes as encoded by the selected naming convention. After those bytes, an odd-sized member is followed by one alignment byte, normally newline. The next header begins at an even archive offset. Validate each header, payload, and pad independently; do not trust a declared size beyond the archive end.
 
 **Packet diagram: ar member header (60 bytes)**
 
@@ -738,6 +800,10 @@ Next header = `header_offset + 60 + size + (size mod 2)`. The pad byte is normal
 
 ### 4.2 Name and symbol-table conventions
 
+GNU archive conventions include `/` for the symbol index and `//` for the long-name table. A GNU long-name reference commonly appears as `/` followed by a decimal offset into `//`; the referenced name is terminated by `/\n`. BSD extended names use `#1/<decimal-length>` in the header name field; the first `<length>` bytes of the member data are the filename, and the remaining bytes are the object payload. In this BSD form the header's size includes the embedded filename bytes.
+
+BSD symbol tables commonly use `__.SYMDEF` or `__.SYMDEF SORTED` (often stored as `#1/…` extended names). Their ranlib record layout and byte order can vary by platform and archive variant; identify and validate the variant before interpreting offsets. GNU `/` symbol indices and BSD `__.SYMDEF` records are indexing aids, not a complete list of all archive contents. Archives without a usable symbol table remain valid archives.
+
 | Name | Dialect | Meaning |
 |---|---|---|
 | `name/` | GNU | Short name |
@@ -758,6 +824,10 @@ Next header = `header_offset + 60 + size + (size mod 2)`. The pad byte is normal
 **Long-name terminators:** GNU uses `/\n`; Microsoft uses NUL.
 
 ### 4.3 Provenance arithmetic
+
+For a member nested in a container, keep offsets relative to their immediate parent while deriving an absolute file offset by summing each containing base and each validated local displacement. For an ordinary `ar` member:
+
+GNU long-name-table lookups change the member's name only; they do not move its data start. If an archive member contains another archive or binary container, repeat the same calculation at each layer and append a container stack entry. Never use an offset stored in a symbol index as an absolute offset unless the archive variant defines it that way and its base has been validated.
 
 **Diagram: nested offsets for the worked example**
 
@@ -805,6 +875,8 @@ A finding at offset `s` in a section at offset `q` within a member object has ab
 ## 5. Raw, RTOS and MCU fallback; I/O
 
 ### 5.1 Recognisable firmware wrappers
+
+Firmware may contain a boot header, vector table, ROMFS/FAT-like region, vendor manifest, compressed payload, embedded executable, or several concatenated components. A raw fallback should retain bounded candidate regions and avoid claiming section/symbol semantics without structural evidence. Record probe limits so “not found” is not confused with “not searched.”
 
 **Packet diagram: U-Boot legacy uImage header (64 bytes)**
 
@@ -900,6 +972,8 @@ For HEX, S-record and UF2, decoded bytes do **not** map linearly to file bytes. 
 
 ### 5.2 Classification states
 
+Use at least three outcomes: **recognized and structurally valid**, **recognized but corrupt/truncated**, and **no recognized container signature**. A candidate with a recognized magic and invalid required fields is corrupt; it is not raw firmware merely because parsing failed. An unsupported version or architecture after a valid recognizable header should be reported as unsupported with the original signature preserved. Only classify bytes as **raw/unknown firmware** after format probes at the relevant boundary find no recognized header. “No header” is a statement about the scanned location and enabled probes, not proof that the bytes are non-executable or unstructured.
+
 **Diagram: classification decisions**
 
 ```mermaid
@@ -928,6 +1002,8 @@ flowchart TD
 A short or weak magic match alone never justifies `Malformed`. High entropy suggests compression or encryption but proves neither.
 
 ### 5.3 `mmap` versus chunked I/O
+
+Memory mapping is suitable when the platform and file size permit stable random access, but parsing still requires bounds checks; mappings can fail, be truncated underneath the process, or impose address-space pressure. Chunked I/O is suitable for large or streaming inputs, but format structures, strings, and signatures may cross chunk boundaries. Use a range-reading abstraction that can request exact bounded spans or retain enough overlap for the specific lookahead being performed. A fixed small overlap is not a general substitute for cross-boundary reads of large tables or payloads.
 
 **Diagram: overlapping chunks and match ownership**
 
@@ -963,6 +1039,10 @@ flowchart LR
 Scan logical units (sections, members, slices) with their own boundaries, plus a container-level pass for gaps and overlays. Deduplicate findings from the two passes by source range and rule, keeping the richest provenance.
 
 ### 5.4 Provenance record
+
+Every discovered component, dependency, symbol, or extracted byte range should be traceable with these fields:
+
+For metadata with no direct byte payload, such as a dependency name resolved through a string table, `abs_offset` and `len` should identify the exact source string bytes; include the owning table/entry in `container_stack` or `section` context. Do not fabricate a range for an inferred value.
 
 **Diagram: provenance structure**
 
@@ -1013,6 +1093,10 @@ Confidence in **location**, **identification** and **actual use** are distinct. 
 
 ### 5.5 Parse-diagnostic taxonomy
 
+Emit diagnostics as structured findings with format, absolute offset when known, affected range, severity, and a stable category. At minimum distinguish:
+
+Diagnostics must not convert malformed data into an empty successful result. Partial recovery must be explicit, preserve the fault, and lower confidence only for findings affected by the damaged structure.
+
 Each diagnostic carries: code, severity, container stack, structure, field, field offset, observed value, permitted limit, recovery action and coverage impact.
 
 | Code | Meaning | Default severity |
@@ -1036,3 +1120,11 @@ Each diagnostic carries: code, severity, container stack, structure, field, fiel
 | `IO_FAILURE` | Read failed | Error |
 
 Severity describes parsing, not cryptographic risk. Each scan reports coverage (bytes scanned structurally, raw only, and not at all) so that "no findings" is distinguishable from "not analysed".
+
+## 6. Primary format references
+
+* System V ABI, ELF specification: <https://refspecs.linuxfoundation.org/elf/>
+* Microsoft PE/COFF specification: <https://learn.microsoft.com/windows/win32/debug/pe-format>
+* Apple Mach-O and universal binary headers: XNU `<mach-o/loader.h>` and
+  `<mach-o/fat.h>` definitions in <https://github.com/apple-oss-distributions/xnu>
+* GNU `ar` documentation: <https://sourceware.org/binutils/docs/binutils/ar.html>
