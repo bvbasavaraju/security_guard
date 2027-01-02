@@ -1,0 +1,5 @@
+:toc: left
+:toclevels: 2
+:imagesdir: images
+
+include::../ace/doc/binary-firmware-container-reference.adoc[]
