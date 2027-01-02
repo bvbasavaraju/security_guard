@@ -26,22 +26,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y asciidoctor
-          sudo gem install asciidoctor-diagram -v 3.3.0 --no-document
-
-      - name: Install Mermaid CLI
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Install Mermaid CLI package
-        run: npm install --global @mermaid-js/mermaid-cli@11
 
       - name: Build documentation
         run: |
           mkdir -p generated-html/images
-          asciidoctor -r asciidoctor-diagram \
-            -a imagesoutdir="$GITHUB_WORKSPACE/generated-html/images" \
-            -a on-error=abort doc/index.adoc -D generated-html
+          cp -R ace/doc/diagrams generated-html/images/
+          asciidoctor doc/index.adoc -D generated-html
           cp generated-html/index.html \
             generated-html/binary-firmware-container-reference.html
 
