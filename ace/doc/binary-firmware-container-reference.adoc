@@ -18,27 +18,7 @@ All additions and multiplications used to form ranges must be checked for overfl
 
 *Diagram: detection and parsing pipeline*
 
-[mermaid]
-....
-flowchart TD
-    A["Input bytes"] --> B{"Leading magic?"}
-    B -->|"7F 45 4C 46"| E["ELF parser"]
-    B -->|"MZ"| P["PE parser"]
-    B -->|"Thin Mach-O"| M["Mach-O parser"]
-    B -->|"CAFEBABE or CAFEBABF"| F["Fat validation"]
-    B -->|"ar magic"| R["ar parser"]
-    B -->|"Other"| W["Firmware probes"]
-    F -->|"Each slice"| M
-    F -->|"Each slice"| R
-    R -->|"Each member, probe again"| B
-    E --> S["Structured scan"]
-    P --> S
-    M --> S
-    W -->|"Recognized"| S
-    W -->|"Unrecognized"| C["Raw coverage scan"]
-    S --> C
-    C --> O["Findings with provenance and diagnostics"]
-....
+image::diagrams/detection%20and%20parsing%20pipeline.png[detection and parsing pipeline]
 
 These apply to every parser.
 
@@ -60,27 +40,11 @@ These apply to every parser.
 
 == 1. ELF
 
+For an interactive visual overview, see the link:https://htmlpreview.github.io/?https://github.com/bvbasavaraju/security_guard/blob/main/ace/doc/ELF_Binary_Format_Explorer-Packet_Anatomy.html[ELF Binary Format Explorer].
+
 *Diagram: ELF file, linking and execution views*
 
-[mermaid]
-....
-flowchart TB
-    H["ELF header<br/>52 or 64 bytes"]
-    H -->|"e_phoff"| PH["Program header table"]
-    H -->|"e_shoff"| SH["Section header table"]
-    PH -->|"PT_LOAD"| SEG["Loadable segments"]
-    PH -->|"PT_DYNAMIC"| DYN["Dynamic entries"]
-    SH --> TXT[".text"]
-    SH --> RO[".rodata"]
-    SH --> REL[".data.rel.ro"]
-    SH --> DS[".dynsym"]
-    SH --> ST[".symtab (absent if stripped)"]
-    DS -->|"sh_link"| DSTR[".dynstr"]
-    ST -->|"sh_link"| STR[".strtab"]
-    DYN -->|"DT_NEEDED offset"| DSTR
-    SEG -.->|"may contain"| TXT
-    SEG -.->|"may contain"| RO
-....
+image::diagrams/ELF%20file,%20linking%20and%20execution%20views.png[ELF file, linking and execution views]
 
 === 1.1 Identification (`+e_ident+`, 16 bytes)
 
@@ -109,39 +73,7 @@ Reject unsupported class or data encodings as unsupported, not as evidence that 
 
 *Packet diagram: file header*
 
-_Each row is 8 bytes per side; the number at the left of each side is the decimal offset of the row._
-
-[mermaid]
-....
-block-beta
-    columns 19
-    h32["ELF32 (52 bytes)"]:9 space h64["ELF64 (64 bytes)"]:9
-    oa_0["0"] fa_0_0["magic"]:4 fa_0_1["class"] fa_0_2["data"] fa_0_3["ver"] fa_0_4["ABI"] space ob_0["0"] fb_0_0["magic"]:4 fb_0_1["class"] fb_0_2["data"] fb_0_3["ver"] fb_0_4["ABI"]
-    oa_1["8"] fa_1_0["abiv"] fa_1_1["padding"]:7 space ob_1["8"] fb_1_0["abiv"] fb_1_1["padding"]:7
-    oa_2["16"] fa_2_0["e_type"]:2 fa_2_1["e_machine"]:2 fa_2_2["e_version"]:4 space ob_2["16"] fb_2_0["e_type"]:2 fb_2_1["e_machine"]:2 fb_2_2["e_version"]:4
-    oa_3["24"] fa_3_0["e_entry"]:4 fa_3_1["e_phoff"]:4 space ob_3["24"] fb_3_0["e_entry"]:8
-    oa_4["32"] fa_4_0["e_shoff"]:4 fa_4_1["e_flags"]:4 space ob_4["32"] fb_4_0["e_phoff"]:8
-    oa_5["40"] fa_5_0["e_ehsize"]:2 fa_5_1["e_phentsize"]:2 fa_5_2["e_phnum"]:2 fa_5_3["e_shentsize"]:2 space ob_5["40"] fb_5_0["e_shoff"]:8
-    oa_6["48"] fa_6_0["e_shnum"]:2 fa_6_1["e_shstrndx"]:2 space:4 space ob_6["48"] fb_6_0["e_flags"]:4 fb_6_1["e_ehsize"]:2 fb_6_2["e_phentsize"]:2
-    space:9 space ob_7["56"] fb_7_0["e_phnum"]:2 fb_7_1["e_shentsize"]:2 fb_7_2["e_shnum"]:2 fb_7_3["e_shstrndx"]:2
-    style h32 fill:none,stroke:none
-    style h64 fill:none,stroke:none
-    style oa_0 fill:none,stroke:none
-    style ob_0 fill:none,stroke:none
-    style oa_1 fill:none,stroke:none
-    style ob_1 fill:none,stroke:none
-    style oa_2 fill:none,stroke:none
-    style ob_2 fill:none,stroke:none
-    style oa_3 fill:none,stroke:none
-    style ob_3 fill:none,stroke:none
-    style oa_4 fill:none,stroke:none
-    style ob_4 fill:none,stroke:none
-    style oa_5 fill:none,stroke:none
-    style ob_5 fill:none,stroke:none
-    style oa_6 fill:none,stroke:none
-    style ob_6 fill:none,stroke:none
-    style ob_7 fill:none,stroke:none
-....
+image::diagrams/elf%20-%20packet%20diagram%20-%20file%20header.png[file header]
 
 Size: 52 / 64 bytes.
 
@@ -181,34 +113,7 @@ Program headers describe segments used to construct a process image. Section hea
 
 *Packet diagram: program header*
 
-_Each row is 8 bytes per side; the number at the left of each side is the decimal offset of the row._
-
-[mermaid]
-....
-block-beta
-    columns 19
-    h32["ELF32 (32 bytes)"]:9 space h64["ELF64 (56 bytes)"]:9
-    oa_0["0"] fa_0_0["p_type"]:4 fa_0_1["p_offset"]:4 space ob_0["0"] fb_0_0["p_type"]:4 fb_0_1["p_flags"]:4
-    oa_1["8"] fa_1_0["p_vaddr"]:4 fa_1_1["p_paddr"]:4 space ob_1["8"] fb_1_0["p_offset"]:8
-    oa_2["16"] fa_2_0["p_filesz"]:4 fa_2_1["p_memsz"]:4 space ob_2["16"] fb_2_0["p_vaddr"]:8
-    oa_3["24"] fa_3_0["p_flags"]:4 fa_3_1["p_align"]:4 space ob_3["24"] fb_3_0["p_paddr"]:8
-    space:9 space ob_4["32"] fb_4_0["p_filesz"]:8
-    space:9 space ob_5["40"] fb_5_0["p_memsz"]:8
-    space:9 space ob_6["48"] fb_6_0["p_align"]:8
-    style h32 fill:none,stroke:none
-    style h64 fill:none,stroke:none
-    style oa_0 fill:none,stroke:none
-    style ob_0 fill:none,stroke:none
-    style oa_1 fill:none,stroke:none
-    style ob_1 fill:none,stroke:none
-    style oa_2 fill:none,stroke:none
-    style ob_2 fill:none,stroke:none
-    style oa_3 fill:none,stroke:none
-    style ob_3 fill:none,stroke:none
-    style ob_4 fill:none,stroke:none
-    style ob_5 fill:none,stroke:none
-    style ob_6 fill:none,stroke:none
-....
+image::diagrams/elf%20-%20packet%20diagram%20-%20program%20header.png[program header]
 
 [%header]
 |===
@@ -236,37 +141,7 @@ Relevant types: `+PT_LOAD+`=1, `+PT_DYNAMIC+`=2, `+PT_INTERP+`=3, `+PT_NOTE+`=4.
 
 *Packet diagram: section header*
 
-_Each row is 8 bytes per side; the number at the left of each side is the decimal offset of the row._
-
-[mermaid]
-....
-block-beta
-    columns 19
-    h32["ELF32 (40 bytes)"]:9 space h64["ELF64 (64 bytes)"]:9
-    oa_0["0"] fa_0_0["sh_name"]:4 fa_0_1["sh_type"]:4 space ob_0["0"] fb_0_0["sh_name"]:4 fb_0_1["sh_type"]:4
-    oa_1["8"] fa_1_0["sh_flags"]:4 fa_1_1["sh_addr"]:4 space ob_1["8"] fb_1_0["sh_flags"]:8
-    oa_2["16"] fa_2_0["sh_offset"]:4 fa_2_1["sh_size"]:4 space ob_2["16"] fb_2_0["sh_addr"]:8
-    oa_3["24"] fa_3_0["sh_link"]:4 fa_3_1["sh_info"]:4 space ob_3["24"] fb_3_0["sh_offset"]:8
-    oa_4["32"] fa_4_0["sh_addralign"]:4 fa_4_1["sh_entsize"]:4 space ob_4["32"] fb_4_0["sh_size"]:8
-    space:9 space ob_5["40"] fb_5_0["sh_link"]:4 fb_5_1["sh_info"]:4
-    space:9 space ob_6["48"] fb_6_0["sh_addralign"]:8
-    space:9 space ob_7["56"] fb_7_0["sh_entsize"]:8
-    style h32 fill:none,stroke:none
-    style h64 fill:none,stroke:none
-    style oa_0 fill:none,stroke:none
-    style ob_0 fill:none,stroke:none
-    style oa_1 fill:none,stroke:none
-    style ob_1 fill:none,stroke:none
-    style oa_2 fill:none,stroke:none
-    style ob_2 fill:none,stroke:none
-    style oa_3 fill:none,stroke:none
-    style ob_3 fill:none,stroke:none
-    style oa_4 fill:none,stroke:none
-    style ob_4 fill:none,stroke:none
-    style ob_5 fill:none,stroke:none
-    style ob_6 fill:none,stroke:none
-    style ob_7 fill:none,stroke:none
-....
+image::diagrams/elf%20-%20packet%20diagram%20-%20section%20header.png[section header]
 
 [%header]
 |===
@@ -311,24 +186,7 @@ Types: `+PROGBITS+`=1, `+SYMTAB+`=2, `+STRTAB+`=3, `+DYNAMIC+`=6, `+NOBITS+`=8, 
 
 *Packet diagram: symbol entry*
 
-_Each row is 8 bytes per side; the number at the left of each side is the decimal offset of the row._
-
-[mermaid]
-....
-block-beta
-    columns 19
-    h32["ELF32 (16 bytes)"]:9 space h64["ELF64 (24 bytes)"]:9
-    oa_0["0"] fa_0_0["st_name"]:4 fa_0_1["st_value"]:4 space ob_0["0"] fb_0_0["st_name"]:4 fb_0_1["st_info"] fb_0_2["st_other"] fb_0_3["st_shndx"]:2
-    oa_1["8"] fa_1_0["st_size"]:4 fa_1_1["st_info"] fa_1_2["st_other"] fa_1_3["st_shndx"]:2 space ob_1["8"] fb_1_0["st_value"]:8
-    space:9 space ob_2["16"] fb_2_0["st_size"]:8
-    style h32 fill:none,stroke:none
-    style h64 fill:none,stroke:none
-    style oa_0 fill:none,stroke:none
-    style ob_0 fill:none,stroke:none
-    style oa_1 fill:none,stroke:none
-    style ob_1 fill:none,stroke:none
-    style ob_2 fill:none,stroke:none
-....
+image::diagrams/elf%20-%20packet%20diagram%20-%20symbol%20entry.png[symbol entry]
 
 [%header]
 |===
@@ -397,21 +255,7 @@ A PIE is suggested by `+PT_INTERP+` or `+DF_1_PIE+` (0x08000000 in `+DT_FLAGS_1+
 
 *Diagram: PE image in file order*
 
-[mermaid]
-....
-flowchart TB
-    A["0x00: DOS header, MZ<br/>0x3C holds e_lfanew"] --> B["PE signature"]
-    B --> C["COFF header, 20 bytes"]
-    C --> D["Optional header<br/>data directories"]
-    D --> E["Section headers, 40 bytes each"]
-    E --> F["Section raw data<br/>.text, .rdata, .data"]
-    F --> G["Overlay<br/>may include certificate table"]
-    D -.->|"directory 1 and 13, RVA"| I["Imports and delay imports"]
-    D -.->|"directory 0, RVA"| X["Exports"]
-    D -.->|"directory 4, FILE OFFSET"| G
-    I -.->|"resolved via section headers"| F
-    X -.->|"resolved via section headers"| F
-....
+image::diagrams/PE%20image%20in%20file%20order.png[PE image in file order]
 
 All image fields are little-endian.
 
@@ -438,26 +282,7 @@ All values are little-endian. `+SizeOfOptionalHeader+` determines where section 
 
 *Packet diagram: PE signature and COFF header (24 bytes, from e_lfanew)*
 
-_Packet view: one cell is one byte; numbers are decimal offsets from the start of the structure._
-
-[mermaid]
-....
----
-config:
-  packet:
-    bitsPerRow: 16
-    bitWidth: 52
----
-packet-beta
-    0-3: "PE signature"
-    4-5: "Machine"
-    6-7: "Sections"
-    8-11: "TimeDateStamp"
-    12-15: "SymbolTablePtr"
-    16-19: "NumberOfSymbols"
-    20-21: "OptHdrSize"
-    22-23: "Flags"
-....
+image::diagrams/PE%20signature%20and%20COFF%20header%20(24%20bytes,%20from%20e_lfanew).png[PE signature and COFF header (24 bytes, from e_lfanew)]
 
 [%header]
 |===
@@ -503,28 +328,7 @@ Section names are fixed-width, not guaranteed NUL-terminated. Validate the entir
 
 *Packet diagram: PE section header (40 bytes)*
 
-_Packet view: one cell is one byte; numbers are decimal offsets from the start of the structure._
-
-[mermaid]
-....
----
-config:
-  packet:
-    bitsPerRow: 16
-    bitWidth: 52
----
-packet-beta
-    0-7: "Name"
-    8-11: "VirtualSize"
-    12-15: "VirtualAddress"
-    16-19: "SizeOfRawData"
-    20-23: "PointerToRawData"
-    24-27: "PtrToRelocs"
-    28-31: "PtrToLineNums"
-    32-33: "NumRelocs"
-    34-35: "NumLines"
-    36-39: "Characteristics"
-....
+image::diagrams/PE%20section%20header%20(40%20bytes).png[PE section header (40 bytes)]
 
 Table begins at `pass:c[e_lfanew + 24 + SizeOfOptionalHeader]`; entries are 40 bytes.
 
@@ -638,21 +442,7 @@ The certificate table is a sequence of 8-byte-aligned records: `+dwLength+` (0, 
 
 *Diagram: universal binary containing thin slices*
 
-[mermaid]
-....
-flowchart TB
-    FH["Fat header, big-endian<br/>magic, nfat_arch"] --> A0["fat_arch 0"]
-    FH --> A1["fat_arch 1"]
-    A0 -->|"offset, size"| S0["Slice 0: thin Mach-O"]
-    A1 -->|"offset, size"| S1["Slice 1: thin Mach-O or ar"]
-    S0 --> MH["Mach header<br/>28 or 32 bytes"]
-    MH --> LC["Load commands"]
-    LC --> SG["LC_SEGMENT_64"]
-    LC --> DL["LC_LOAD_DYLIB"]
-    LC --> SY["LC_SYMTAB"]
-    SG -->|"slice-relative offset"| TC["__TEXT,__const"]
-    SY -->|"slice-relative offsets"| NL["Symbol and string tables"]
-....
+image::diagrams/universal%20binary%20containing%20thin%20slices.png[universal binary containing thin slices]
 
 === 3.1 Thin magics
 
@@ -676,26 +466,7 @@ The 32-bit `+mach_header+` is 28 bytes; `+mach_header_64+` is 32 bytes. Both beg
 
 *Packet diagram: Mach-O 64-bit header (32 bytes)*
 
-_Packet view: one cell is one byte; numbers are decimal offsets from the start of the structure._
-
-[mermaid]
-....
----
-config:
-  packet:
-    bitsPerRow: 16
-    bitWidth: 52
----
-packet-beta
-    0-3: "magic"
-    4-7: "cputype"
-    8-11: "cpusubtype"
-    12-15: "filetype"
-    16-19: "ncmds"
-    20-23: "sizeofcmds"
-    24-27: "flags"
-    28-31: "reserved"
-....
+image::diagrams/Mach-O%2064-bit%20header%20(32%20bytes).png[Mach-O 64-bit header (32 bytes)]
 
 28 / 32 bytes: `+magic+` (0), `+cputype+` (4), `+cpusubtype+` (8), `+filetype+` (12), `+ncmds+` (16), `+sizeofcmds+` (20), `+flags+` (24), `+reserved+` (28, 64-bit only).
 
@@ -711,25 +482,7 @@ A fat header is 8 bytes: magic (4) and architecture count (4). A 32-bit `+fat_ar
 
 *Packet diagram: Fat header and first fat_arch (28 bytes)*
 
-_Packet view: one cell is one byte; numbers are decimal offsets from the start of the structure._
-
-[mermaid]
-....
----
-config:
-  packet:
-    bitsPerRow: 16
-    bitWidth: 52
----
-packet-beta
-    0-3: "magic"
-    4-7: "nfat_arch"
-    8-11: "cputype"
-    12-15: "cpusubtype"
-    16-19: "offset"
-    20-23: "size"
-    24-27: "align"
-....
+image::diagrams/Fat%20header%20and%20first%20fat_arch%20(28%20bytes).png[Fat header and first fat_arch (28 bytes)]
 
 `+0x00+` magic, `+0x04+` `+nfat_arch+`, records from `+0x08+`.
 
@@ -815,20 +568,7 @@ For fat files, convert an inner file offset to the outer file by adding the vali
 
 *Diagram: archive member sequence*
 
-[mermaid]
-....
-flowchart TB
-    G["Global magic, 8 bytes"] --> H1["Header, 60 bytes"]
-    H1 --> T["Symbol table"]
-    T --> H2["Header, 60 bytes"]
-    H2 --> L["Long-name table (GNU, optional)"]
-    L --> H3["Header, 60 bytes"]
-    H3 --> N["BSD name, N bytes (BSD only)"]
-    N --> D["Member payload"]
-    D --> PAD["Pad byte if size is odd"]
-    PAD --> NEXT["Next header"]
-    T -.->|"member-header offset"| H3
-....
+image::diagrams/archive%20member%20sequence.png[archive member sequence]
 
 === 4.1 Global and member headers
 
@@ -838,25 +578,7 @@ The trailer must be the bytes `+60 0A+`. Numeric header fields are space-padded 
 
 *Packet diagram: ar member header (60 bytes)*
 
-_Packet view: one cell is one byte; numbers are decimal offsets from the start of the structure._
-
-[mermaid]
-....
----
-config:
-  packet:
-    bitsPerRow: 16
-    bitWidth: 52
----
-packet-beta
-    0-15: "name"
-    16-27: "mtime"
-    28-33: "uid"
-    34-39: "gid"
-    40-47: "mode"
-    48-57: "size"
-    58-59: "end"
-....
+image::diagrams/ar%20member%20header%20(60%20bytes).png[ar member header (60 bytes)]
 
 Global magic (8 bytes): `+!<arch>\n+`. Thin archives use `+!<thin>\n+`.
 
@@ -913,15 +635,7 @@ GNU long-name-table lookups change the member's name only; they do not move its 
 
 *Diagram: nested offsets for the worked example*
 
-[mermaid]
-....
-flowchart LR
-    A["File<br/>0x0000"] -->|"+0x4000"| B["Fat slice<br/>0x4000"]
-    B -->|"+0x44"| C["Member header<br/>0x4044"]
-    C -->|"+0x3C header<br/>+0x14 name"| D["Object<br/>0x4094"]
-    D -->|"+0x200"| E["Section<br/>0x4294"]
-    E -->|"+0x10"| F["Match<br/>0x42A4"]
-....
+image::diagrams/nested%20offsets%20for%20the%20worked%20example.png[nested offsets for the worked example]
 
 Let `+A+` be the archive's absolute start and `+H+` a header offset relative to `+A+`.
 
@@ -969,70 +683,15 @@ Firmware may contain a boot header, vector table, ROMFS/FAT-like region, vendor 
 
 *Packet diagram: U-Boot legacy uImage header (64 bytes)*
 
-_Packet view: one cell is one byte; numbers are decimal offsets from the start of the structure._
-
-[mermaid]
-....
----
-config:
-  packet:
-    bitsPerRow: 16
-    bitWidth: 52
----
-packet-beta
-    0-3: "magic"
-    4-7: "header CRC"
-    8-11: "time"
-    12-15: "data size"
-    16-19: "load address"
-    20-23: "entry point"
-    24-27: "data CRC"
-    28: "os"
-    29: "arch"
-    30: "type"
-    31: "comp"
-    32-63: "image name"
-....
+image::diagrams/U-Boot%20legacy%20uImage%20header%20(64%20bytes).png[U-Boot legacy uImage header (64 bytes)]
 
 *Packet diagram: DFU suffix: a true footer (last 16 bytes of file)*
 
-_Packet view: one cell is one byte; numbers are decimal offsets from the start of the structure._
-
-[mermaid]
-....
----
-config:
-  packet:
-    bitsPerRow: 16
-    bitWidth: 52
----
-packet-beta
-    0-1: "bcdDevice"
-    2-3: "idProduct"
-    4-5: "idVendor"
-    6-7: "bcdDFU"
-    8-10: "UFD"
-    11: "len"
-    12-15: "CRC32"
-....
+image::diagrams/DFU%20suffix:%20a%20true%20footer%20(last%2016%20bytes%20of%20file).png[DFU suffix: a true footer (last 16 bytes of file)]
 
 *Packet diagram: UF2 block: header, payload and footer (512 bytes, not to scale)*
 
-[source,text]
-....
- 0               4               8               12              16
- +---------------+---------------+---------------+---------------+
- | magicStart0   | magicStart1   | flags         | targetAddr    |  HEADER
- +---------------+---------------+---------------+---------------+
- | payloadSize   | blockNo       | numBlocks     | size/familyID |  HEADER
- +---------------+---------------+---------------+---------------+ 32
- |                                                               |
- |                  data area (476 bytes)                        |  PAYLOAD
- |                                                               |
- +---------------------------------------------------------------+ 508
- | magicEnd      |                                                  FOOTER
- +---------------+ 512
-....
+image::diagrams/UF2%20block:%20header,%20payload%20and%20footer%20(512%20bytes,%20not%20to%20scale).png[UF2 block: header, payload and footer (512 bytes, not to scale)]
 
 *Header, body and trailer by format*
 
@@ -1074,20 +733,7 @@ Use at least three outcomes: *recognized and structurally valid*, *recognized bu
 
 *Diagram: classification decisions*
 
-[mermaid]
-....
-flowchart TD
-    A{"Plausible signature or heuristic?"} -->|"No"| U["Unrecognized"]
-    A -->|"Several fit"| Q["Ambiguous"]
-    A -->|"One fits"| V{"Variant supported?"}
-    V -->|"No"| N["Unsupported"]
-    V -->|"Yes"| L{"Declared extents fit?"}
-    L -->|"No, valid prefix"| T["Truncated"]
-    L -->|"Yes or other fault"| I{"Invariants hold?"}
-    I -->|"Yes"| R["Recognized"]
-    I -->|"No, strong signature"| M["Malformed"]
-    I -->|"No, weak signature"| U
-....
+image::diagrams/classification%20decisions.png[classification decisions]
 
 [%header]
 |===
@@ -1109,17 +755,7 @@ Memory mapping is suitable when the platform and file size permit stable random 
 
 *Diagram: overlapping chunks and match ownership*
 
-[mermaid]
-....
-flowchart LR
-    subgraph K0["Chunk k reads S + O bytes"]
-        P0["Owned starts<br/>kS up to (k+1)S"] --- O0["Overlap, O bytes"]
-    end
-    subgraph K1["Chunk k+1 reads S + O bytes"]
-        P1["Owned starts<br/>(k+1)S up to (k+2)S"] --- O1["Overlap, O bytes"]
-    end
-    O0 -.->|"same file bytes as start of"| P1
-....
+image::diagrams/overlapping%20chunks%20and%20match%20ownership.png[overlapping chunks and match ownership]
 
 [%header]
 |===
@@ -1152,27 +788,7 @@ For metadata with no direct byte payload, such as a dependency name resolved thr
 
 *Diagram: provenance structure*
 
-[mermaid]
-....
-classDiagram
-    class Finding {
-        abs_offset
-        local_offset
-        len
-        section
-        symbol
-        vaddr
-        confidence
-    }
-    class ContainerFrame {
-        kind
-        offset_in_parent
-        length
-        identifier
-        transform
-    }
-    Finding "1" *-- "0..*" ContainerFrame : container_stack
-....
+image::diagrams/provenance%20structure.png[provenance structure]
 
 [%header]
 |===
